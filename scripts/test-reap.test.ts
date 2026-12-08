@@ -6,13 +6,14 @@ import * as NodePath from "node:path";
 
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
-import { decideReap } from "./test-reap.ts";
+import { decideReap, worktreeState } from "./test-reap.ts";
 
 const script = NodePath.join(import.meta.dirname, "test-reap.ts");
 
 describe("decideReap", () => {
-  const gone = { worktreePath: "/x", worktreeExists: false };
-  const here = { worktreePath: "/x", worktreeExists: true };
+  const gone = { worktreePath: "/x", worktree: "absent" } as const;
+  const here = { worktreePath: "/x", worktree: "present" } as const;
+  const unknown = { worktreePath: "/x", worktree: "unknown" } as const;
 
   it("never reaps an open PR, even with the worktree gone", () => {
     assert.isFalse(decideReap({ prState: "OPEN", ...gone }).reap);
@@ -25,8 +26,30 @@ describe("decideReap", () => {
     assert.isTrue(decideReap({ prState: "NONE", ...gone }).reap);
     assert.isFalse(decideReap({ prState: "NONE", ...here }).reap);
   });
+  it("keeps a PR-less claim whose worktree could not be checked", () => {
+    assert.isFalse(decideReap({ prState: "NONE", ...unknown }).reap);
+  });
   it("leaves everything alone when GitHub could not be read", () => {
     assert.isFalse(decideReap({ prState: "UNKNOWN", ...gone }).reap);
+  });
+});
+
+describe("worktreeState", () => {
+  it("tells missing from present", () => {
+    assert.equal(worktreeState(NodeOS.tmpdir()), "present");
+    assert.equal(worktreeState("/does/not/exist"), "absent");
+    assert.equal(worktreeState(""), "unknown");
+  });
+  it.skipIf(process.getuid?.() === 0)("does not call an untraversable path gone", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-reap-perm-"));
+    NodeFS.mkdirSync(NodePath.join(dir, "inner", "wt"), { recursive: true });
+    NodeFS.chmodSync(NodePath.join(dir, "inner"), 0o000);
+    try {
+      assert.equal(worktreeState(NodePath.join(dir, "inner", "wt")), "unknown");
+    } finally {
+      NodeFS.chmodSync(NodePath.join(dir, "inner"), 0o755);
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -44,6 +67,8 @@ describe("test-reap script", () => {
       NodePath.join(bin, "gh"),
       `#!/bin/sh
 case "$*" in
+  *reused*"--head"*|*"--head"*reused*) echo MERGED; echo OPEN;;
+  *reused*) echo MERGED;;
   *merged*) echo MERGED;;
   *open*) echo OPEN;;
   *nopr*) ;;
@@ -53,6 +78,16 @@ esac
 `,
     );
     NodeFS.chmodSync(NodePath.join(bin, "gh"), 0o755);
+    // Fake systemctl so the test never touches real t3-test-<port>.service units.
+    NodeFS.writeFileSync(
+      NodePath.join(bin, "systemctl"),
+      `#!/bin/sh
+echo "$*" >> "${"$"}{FAKE_SYSTEMCTL_LOG}"
+case "$*" in *is-active*) echo inactive; exit 3;; esac
+exit 0
+`,
+    );
+    NodeFS.chmodSync(NodePath.join(bin, "systemctl"), 0o755);
   });
 
   afterEach(() => {
@@ -60,7 +95,12 @@ esac
     NodeFS.rmSync(bin, { recursive: true, force: true });
   });
 
-  function seed(port: number, branch: string, worktreePath: string): void {
+  function seed(
+    port: number,
+    branch: string,
+    worktreePath: string,
+    prUrl: string | null = null,
+  ): void {
     NodeFS.writeFileSync(
       NodePath.join(home, "claims", `${port}.json`),
       JSON.stringify({
@@ -71,7 +111,7 @@ esac
         branch,
         worktreePath,
         baseDir: NodePath.join(home, "base-dirs", String(port)),
-        prUrl: null,
+        prUrl,
         unit: `t3-test-${port}.service`,
         pid: null,
         claimedAt: "2026-12-08T00:00:00.000Z",
@@ -89,6 +129,7 @@ esac
       env: {
         ...process.env,
         T3_TEST_DEPLOY_HOME: home,
+        FAKE_SYSTEMCTL_LOG: NodePath.join(home, "systemctl.log"),
         PATH: `${bin}${NodePath.delimiter}${process.env.PATH ?? ""}`,
       },
     });
@@ -118,5 +159,35 @@ esac
     assert.isTrue(NodeFS.existsSync(NodePath.join(home, "claims", "7446.json")));
     assert.isFalse(NodeFS.existsSync(NodePath.join(home, "claims", "7447.json")));
     assert.isTrue(NodeFS.existsSync(NodePath.join(home, "claims", "7448.json")));
+    const log = NodeFS.readFileSync(NodePath.join(home, "systemctl.log"), "utf8");
+    assert.notInclude(log, "t3-test-7445");
+    assert.notInclude(log, "t3-test-7448");
+  });
+
+  it("keeps a slot whose branch has a new open PR although its stored PR is merged", () => {
+    seed(7449, "t3/reused-branch", NodeOS.tmpdir(), "https://github.com/x/y/pull/merged-1");
+    const result = run([]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.isTrue(NodeFS.existsSync(NodePath.join(home, "claims", "7449.json")));
+  });
+
+  it("teardown refuses a slot reclaimed since it was judged", () => {
+    seed(7450, "t3/merged-one", NodeOS.tmpdir());
+    const teardown = NodePath.join(import.meta.dirname, "test-teardown.ts");
+    const result = NodeChildProcess.spawnSync(
+      process.execPath,
+      [teardown, "--port", "7450", "--purge", "--expect-claimed-at", "2020-01-01T00:00:00.000Z"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          T3_TEST_DEPLOY_HOME: home,
+          FAKE_SYSTEMCTL_LOG: NodePath.join(home, "systemctl.log"),
+          PATH: `${bin}${NodePath.delimiter}${process.env.PATH ?? ""}`,
+        },
+      },
+    );
+    assert.notEqual(result.status, 0);
+    assert.isTrue(NodeFS.existsSync(NodePath.join(home, "claims", "7450.json")));
   });
 });

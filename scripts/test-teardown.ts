@@ -103,6 +103,7 @@ function main(): void {
       port: { type: "string" },
       branch: { type: "string" },
       purge: { type: "boolean", default: false },
+      "expect-claimed-at": { type: "string" },
       "remove-worktree": { type: "boolean", default: false },
     },
   });
@@ -137,6 +138,16 @@ function main(): void {
 
   const read = readClaim(externalPort);
   const claim = read.status === "ok" ? read.claim : null;
+
+  // The reaper passes the claim it judged; if the slot was reclaimed since, leave it alone.
+  const expected = values["expect-claimed-at"];
+  if (expected !== undefined && claim?.claimedAt !== expected) {
+    process.stderr.write(
+      `[test-teardown] slot ${externalPort} was reclaimed since it was judged; leaving it.\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
 
   // Stop the transient unit (idempotent; ignores "not loaded").
   realStopUnit(unit);

@@ -34,10 +34,12 @@ export interface ReapDecision {
   readonly reason: string;
 }
 
+export type WorktreeState = "present" | "absent" | "unknown";
+
 export function decideReap(input: {
   readonly prState: PrState;
   readonly worktreePath: string;
-  readonly worktreeExists: boolean;
+  readonly worktree: WorktreeState;
 }): ReapDecision {
   switch (input.prState) {
     case "OPEN":
@@ -48,7 +50,11 @@ export function decideReap(input: {
       return { reap: true, reason: "pull request closed" };
     case "NONE":
     case "UNKNOWN":
-      if (input.worktreePath.length > 0 && !input.worktreeExists && input.prState === "NONE") {
+      if (
+        input.worktreePath.length > 0 &&
+        input.worktree === "absent" &&
+        input.prState === "NONE"
+      ) {
         return { reap: true, reason: "no pull request and worktree is gone" };
       }
       return {
@@ -56,7 +62,9 @@ export function decideReap(input: {
         reason:
           input.prState === "UNKNOWN"
             ? "could not read pull request state; leaving it"
-            : "no pull request found and worktree still exists",
+            : input.worktree === "unknown"
+              ? "no pull request found and worktree could not be checked; leaving it"
+              : "no pull request found and worktree still exists",
       };
   }
 }
@@ -66,30 +74,27 @@ function parseState(raw: string): PrState {
   return state === "OPEN" || state === "MERGED" || state === "CLOSED" ? state : "UNKNOWN";
 }
 
-/** Ask GitHub; an open PR for the branch wins over older merged/closed ones that reused the name. */
-export function lookupPrState(claim: Claim): PrState {
-  if (claim.prUrl) {
-    const result = runCapture("gh", [
-      "pr",
-      "view",
-      claim.prUrl,
-      "-R",
-      REPO,
-      "--json",
-      "state",
-      "--jq",
-      ".state",
-    ]);
-    return result.status === 0 ? parseState(result.stdout) : "UNKNOWN";
+/** Only a definite ENOENT/ENOTDIR counts as gone; access or I/O errors must not read as "gone". */
+export function worktreeState(path: string): WorktreeState {
+  if (path.length === 0) return "unknown";
+  try {
+    NodeFS.statSync(path);
+    return "present";
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? "absent" : "unknown";
   }
-  if (claim.branch.length === 0 || claim.branch.startsWith("<")) return "UNKNOWN";
+}
+
+function branchPrState(branch: string): PrState {
+  if (branch.length === 0 || branch.startsWith("<")) return "UNKNOWN";
   const result = runCapture("gh", [
     "pr",
     "list",
     "-R",
     REPO,
     "--head",
-    claim.branch,
+    branch,
     "--state",
     "all",
     "--json",
@@ -107,6 +112,29 @@ export function lookupPrState(claim: Claim): PrState {
   if (states.includes("UNKNOWN")) return "UNKNOWN";
   if (states.includes("OPEN")) return "OPEN";
   return states.includes("MERGED") ? "MERGED" : "CLOSED";
+}
+
+/**
+ * Ask GitHub. An open PR on the claim's branch always wins, so a branch reused for a new PR
+ * (while the claim still holds the old PR's url) is never reaped.
+ */
+export function lookupPrState(claim: Claim): PrState {
+  if (!claim.prUrl) return branchPrState(claim.branch);
+  const result = runCapture("gh", [
+    "pr",
+    "view",
+    claim.prUrl,
+    "-R",
+    REPO,
+    "--json",
+    "state",
+    "--jq",
+    ".state",
+  ]);
+  const stored = result.status === 0 ? parseState(result.stdout) : "UNKNOWN";
+  if (stored === "OPEN" || stored === "UNKNOWN") return stored;
+  const byBranch = branchPrState(claim.branch);
+  return byBranch === "OPEN" || byBranch === "UNKNOWN" ? byBranch : stored;
 }
 
 function main(): void {
@@ -133,7 +161,7 @@ function main(): void {
     const decision = decideReap({
       prState: lookupPrState(claim),
       worktreePath: claim.worktreePath,
-      worktreeExists: claim.worktreePath.length > 0 && NodeFS.existsSync(claim.worktreePath),
+      worktree: worktreeState(claim.worktreePath),
     });
     const label = `slot ${port} (${claim.branch})`;
     if (!decision.reap) {
@@ -146,12 +174,20 @@ function main(): void {
       continue;
     }
     process.stdout.write(`[test-reap] ${label}: tearing down, ${decision.reason}\n`);
+    // Re-read right before acting: if the slot was reclaimed meanwhile, leave it.
+    const again = readClaim(port);
+    if (
+      again.status !== "ok" ||
+      again.claim.claimedAt !== claim.claimedAt ||
+      again.claim.branch !== claim.branch
+    ) {
+      process.stdout.write(`[test-reap] ${label}: claim changed during lookup; leaving it\n`);
+      continue;
+    }
     const result = NodeChildProcess.spawnSync(
       process.execPath,
-      [teardown, "--port", String(port), "--purge"],
-      {
-        stdio: "inherit",
-      },
+      [teardown, "--port", String(port), "--purge", "--expect-claimed-at", claim.claimedAt],
+      { stdio: "inherit" },
     );
     if (result.status === 0) reaped++;
     else failed = true;
