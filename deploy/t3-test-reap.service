@@ -1,0 +1,13 @@
+# Releases test-deploy slots whose pull request is merged or closed (docs/test-deployments.md).
+# Install: see "Automatic release" in that doc. Runs from the main checkout so it sees the
+# latest scripts/test-reap.ts after a `git pull` there; it never touches prod.
+[Unit]
+Description=Release t3 test-deploy slots whose PR is merged or closed
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/meta/t3code
+Environment=PATH=%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/mise/shims/node scripts/test-reap.ts
+Nice=10
+TimeoutStartSec=300
