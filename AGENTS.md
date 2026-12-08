@@ -181,6 +181,17 @@ After landing a sync, assert the repair held:
 git merge-base origin/main upstream/main   # must be the SHA you merged, not an older one
 ```
 
+## PRs go to the fork, never to `pingdotgg/t3code`
+
+Every PR opens on **`DanielGGordon/t3code`**. Create it with
+`gh pr create -R DanielGGordon/t3code --base main --head <branch> --body-file <file>` and check the
+printed URL names `DanielGGordon/t3code` before linking, watching or merging. Do **not** use the T3
+`pull_request_create` tool in this repo: it takes no repository, and on 2026-12-07 it opened a
+cross-fork PR on upstream although `origin`, the `gh` default and T3's repository identity all named
+the fork (upstream maintainers are notified of every PR). Pass `repository: DanielGGordon/t3code`
+to the other `pull_request_*` tools. A PR on upstream is Dan's call and follows the preview-mirror
+path; the dotfiles hook `fork-pr-guard.sh` blocks it for Claude Code agents.
+
 ## Finishing a feature: MANDATORY test-deploy + PR flow
 
 When a feature or bugfix is complete in a `t3code/*` worktree, do NOT merge to `main`. Follow **[docs/test-deployments.md](docs/test-deployments.md)**: open a PR, deploy the branch to a test slot from the pool (`node scripts/test-deploy.ts --pr <url> --note "<desc>" --comment`; each slot has its own URL, `https://t3-test-<port>.gordonlabs.dev`, override with `T3_TEST_DEPLOY_URL_TEMPLATE`), and comment the test URL on the PR so the user can jump straight into the running instance. Prod (external `7443` / loopback `3773` / unit `t3code.service`) is only redeployed from `main` after the user approves the PR — and `t3code.service` is never restarted without explicit user approval in the conversation. The scripts refuse all prod targets; never work around the guard.
