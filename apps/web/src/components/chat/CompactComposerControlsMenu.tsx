@@ -101,16 +101,13 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
       >
         {props.onChooseModel ? (
           <>
-            <MenuItem
-              className="max-md:flex md:hidden drive:flex short:flex"
-              onClick={props.onChooseModel}
-            >
+            <MenuItem className="hidden drive:flex short:flex" onClick={props.onChooseModel}>
               <span className="min-w-0 flex-1 truncate">Model & effort</span>
               {props.modelLabel ? (
                 <span className="truncate text-muted-foreground">{props.modelLabel}</span>
               ) : null}
             </MenuItem>
-            <MenuDivider className="md:hidden drive:block short:block" />
+            <MenuDivider className="hidden drive:block short:block" />
           </>
         ) : null}
         {props.showPermissions ? (
