@@ -4324,7 +4324,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           {/* One row on a phone: Speak, keyboard, attach and the folded controls as icon buttons,
               then send, which wraps to its own line when the row is too narrow (drive mode never
               wraps and drops the compact toggle's label instead). */}
-          <div className="relative flex min-w-max flex-auto items-center gap-3 max-md:gap-2 drive:min-w-0">
+          <div className="relative flex min-w-max flex-auto items-center gap-3 max-md:contents drive:min-w-0">
             {composerVoiceInput}
             {composerKeyboardToggle}
             {showComposerAttachAction && !driveMode ? (

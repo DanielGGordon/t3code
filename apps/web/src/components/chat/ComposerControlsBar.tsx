@@ -41,7 +41,7 @@ import { buildComposerControlsSummary } from "./composerTouchLayout";
  */
 // Touch layout: the model picker is the first segment of the folded controls pill.
 const TOUCH_MODEL_PICKER_TRIGGER_CLASS_NAME =
-  "touch:h-14 touch:max-w-56 touch:rounded-full touch:px-4 touch:text-base short:touch:h-11";
+  "touch:h-14 touch:max-w-56 touch:rounded-full touch:px-4 touch:text-base max-md:touch:h-11 max-md:touch:max-w-full short:touch:h-11";
 // Model and effort share one trigger; it stays filled while its popup is open.
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
 
@@ -270,10 +270,10 @@ export function ComposerControlsBar(props: {
   );
   if (props.touchLayout && !showProviderUnavailable) {
     return (
-      // On a phone, in drive mode and on short screens the picker stays mounted out of sight,
-      // so the folded menu's Model row can open it.
+      // A phone shows the picker as its own row under the buttons. Drive mode and short screens
+      // keep it mounted out of sight, so the folded menu's Model row can open it.
       <div className="flex min-w-0 items-center rounded-full border border-border/70 bg-muted/30 max-md:contents drive:contents short:contents">
-        <div className="min-w-0 max-md:invisible max-md:absolute max-md:top-0 max-md:left-0 max-md:size-0 max-md:overflow-hidden drive:invisible drive:absolute drive:top-0 drive:left-0 drive:size-0 drive:overflow-hidden short:invisible short:absolute short:top-0 short:left-0 short:size-0 short:overflow-hidden">
+        <div className="min-w-0 max-md:order-last max-md:basis-full drive:invisible drive:absolute drive:top-0 drive:left-0 drive:size-0 drive:overflow-hidden short:invisible short:absolute short:top-0 short:left-0 short:size-0 short:overflow-hidden">
           {composerModelPicker}
         </div>
         <Separator orientation="vertical" className="h-8 max-md:hidden drive:hidden short:hidden" />
