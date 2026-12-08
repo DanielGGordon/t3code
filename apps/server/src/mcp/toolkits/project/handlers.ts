@@ -34,7 +34,10 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import {
+  preferSoonerExpiringClaudeInstance,
+  resolveNewThreadModelSelection,
+} from "@t3tools/shared/usageLimits";
 import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
@@ -446,9 +449,28 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // project's effective defaults, as the composer does. Its mode stays
         // within the ceiling it was approved with.
         const projectDefaults = caller === undefined ? projectSettings : undefined;
+        // Fork: a thread that inherits its caller's Claude model starts on the subscription whose
+        // weekly window resets first, when that one serves the same model.
+        const soonerCallerSelection =
+          caller === undefined ||
+          validatedModelSelection !== undefined ||
+          projectSettings === undefined
+            ? null
+            : preferSoonerExpiringClaudeInstance({
+                selection: caller.modelSelection,
+                providers: yield* ProviderRegistry.ProviderRegistry.pipe(
+                  Effect.flatMap((registry) => registry.getProviders),
+                ),
+                settings: projectSettings,
+                projectId,
+                now: DateTime.toEpochMillis(yield* DateTime.now),
+              });
         const modelSelection =
           launchedModel ??
           validatedModelSelection ??
+          (soonerCallerSelection?.model === caller?.modelSelection.model
+            ? soonerCallerSelection
+            : null) ??
           caller?.modelSelection ??
           (projectDefaults
             ? resolveNewThreadModelSelection({

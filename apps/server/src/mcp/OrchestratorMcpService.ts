@@ -72,6 +72,7 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3too
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { preferSoonerExpiringClaudeInstance } from "@t3tools/shared/usageLimits";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
@@ -1814,6 +1815,40 @@ const make = Effect.gen(function* () {
     );
   };
 
+  /**
+   * Fork: a Claude task the caller did not pin to an instance runs on the subscription whose weekly
+   * window resets first, when that one serves the same model. Returns the instance to move to.
+   */
+  const preferSoonerClaudeInstance = Effect.fn("OrchestratorMcpService.preferSoonerClaudeInstance")(
+    function* (input: {
+      readonly selection: ModelSelection;
+      readonly providers: ReadonlyArray<ServerProvider>;
+      readonly projectId: ProjectId;
+      readonly orchestrationCapableInstanceIds: ReadonlySet<ServerProvider["instanceId"]>;
+    }) {
+      const eligible: Array<ServerProvider> = [];
+      for (const provider of input.providers) {
+        if (
+          provider.driver === "claudeAgent" &&
+          input.orchestrationCapableInstanceIds.has(provider.instanceId) &&
+          providerConstraints(provider, true).length === 0 &&
+          (yield* threadManagement.isProviderInstanceEnabledForProject({
+            projectId: input.projectId,
+            instanceId: provider.instanceId,
+          }))
+        ) {
+          eligible.push(provider);
+        }
+      }
+      const moved = preferSoonerExpiringClaudeInstance({
+        selection: input.selection,
+        providers: eligible,
+        now: DateTime.toEpochMillis(yield* DateTime.now),
+      });
+      return moved !== null && moved.model === input.selection.model ? moved.instanceId : null;
+    },
+  );
+
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
@@ -1873,6 +1908,31 @@ const make = Effect.gen(function* () {
     }
     instanceId ??= input.parent.thread.modelSelection.instanceId;
 
+    let inheritedSelection = input.parent.thread.modelSelection;
+    const requestedModel = input.target?.model;
+    if (requestedInstanceId === undefined && input.skipProjectEnablementFilter !== true) {
+      const inherits = instanceId === inheritedSelection.instanceId;
+      const model =
+        requestedModel ??
+        (inherits
+          ? inheritedSelection.model
+          : input.providers.find((candidate) => candidate.instanceId === instanceId)?.models[0]
+              ?.slug);
+      const moved =
+        model === undefined
+          ? null
+          : yield* preferSoonerClaudeInstance({
+              selection: { instanceId, model },
+              providers: input.providers,
+              projectId: input.parent.thread.projectId,
+              orchestrationCapableInstanceIds,
+            });
+      if (moved !== null) {
+        if (inherits) inheritedSelection = { ...inheritedSelection, instanceId: moved };
+        instanceId = moved;
+      }
+    }
+
     const provider = input.providers.find((candidate) => candidate.instanceId === instanceId);
     if (provider === undefined) {
       return yield* failure(
@@ -1897,8 +1957,6 @@ const make = Effect.gen(function* () {
       );
     }
 
-    const inheritedSelection = input.parent.thread.modelSelection;
-    const requestedModel = input.target?.model;
     const antigravityTarget =
       requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
     const model =
@@ -1933,10 +1991,7 @@ const make = Effect.gen(function* () {
         callerRuntimeMode: input.parent.thread.runtimeMode,
         picked: requestedOptions,
         descriptors: descriptors ?? [],
-        held:
-          instanceId === input.parent.thread.modelSelection.instanceId
-            ? input.parent.thread.modelSelection.options
-            : undefined,
+        held: instanceId === inheritedSelection.instanceId ? inheritedSelection.options : undefined,
       });
     }
 
