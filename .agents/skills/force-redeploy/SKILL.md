@@ -5,8 +5,9 @@ description: Redeploy this self-hosted T3 Code prod server (https://t3.gordonlab
 
 # Force-redeploy T3 Code (prod)
 
-Same deploy as `/redeploy` (sync `~/projects/meta/t3code-v2` to `origin/main`, install, build web,
-detached restart of `t3code.service`), except it **does not wait for other threads to go idle**.
+Same deploy as `/redeploy` (sync `~/projects/meta/t3code-v2` to `origin/main`, install, build the
+web client and, once the unit runs the bundle, a fresh server build, detached restart of
+`t3code.service`), except it **does not wait for other threads to go idle**.
 Every thread with a running or queued turn (or a running subagent) at the moment of the restart is
 cut off, so afterwards each of them is nudged:
 
@@ -14,7 +15,7 @@ cut off, so afterwards each of them is nudged:
 > continue where you left off.
 
 The logic is `redeploy.sh --interrupt-running` in `../redeploy/`; see the `redeploy` skill for the
-checkout, import-timer pause, lock and rollback details, which are all unchanged.
+checkout, bundle build, import-timer pause, lock and rollback details, which are all unchanged.
 
 ## When to use it
 

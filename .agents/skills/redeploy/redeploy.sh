@@ -9,6 +9,16 @@
 #   redeploy.sh [--ignore-thread <id>]... [--force]
 #   redeploy.sh --interrupt-running [--force]     (the /force-redeploy skill only)
 #   redeploy.sh --status
+#   redeploy.sh --rollback                        (bundle mode: restart into the previous build)
+#   redeploy.sh --switch-to-bundle | --switch-to-source   (one-time, owner-approved unit switch)
+#
+# What the service runs: the bundled server build at
+# $DEPLOY_DIR/apps/server/.deploy-bundles/current/bin.mjs once the unit has been switched to it
+# (a drop-in, see --switch-to-bundle), else the TypeScript source (apps/server/src/bin.ts) as
+# before. In bundle mode each deploy packs a fresh build dir (scripts/server-bundle.ts), flips the
+# `current` link to it right before the restart, keeps the build it replaced as `previous` and
+# prunes older builds once the new server answers. A running server only ever reads its own build
+# dir, so building never disturbs it, and a failed build is never what the service starts.
 #
 # Only one redeploy runs at a time, and a second request never starts a second one:
 #   * another redeploy is waiting/building -> this call JOINS it and exits 0 at once.
@@ -38,21 +48,32 @@ IGNORE_THREADS=()
 FORCE=0
 INTERRUPT=0
 SHOW_STATUS=0
+ROLLBACK=0
+SWITCH=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --when-idle) ;; # accepted for old callers; waiting for idle is no longer optional
     --force) FORCE=1 ;;
     --interrupt-running) INTERRUPT=1 ;;
     --status) SHOW_STATUS=1 ;;
+    --rollback) ROLLBACK=1 ;;
+    --switch-to-bundle) SWITCH=bundle ;;
+    --switch-to-source) SWITCH=source ;;
     --ignore-thread)
       [ $# -ge 2 ] || { echo "redeploy: --ignore-thread needs a thread id" >&2; exit 2; }
       IGNORE_THREADS+=("$2")
       shift
       ;;
-    *) echo "redeploy: unknown argument '$1' (usage: redeploy.sh [--ignore-thread <id>]... [--force] [--interrupt-running] | --status)" >&2; exit 2 ;;
+    *) echo "redeploy: unknown argument '$1' (usage: redeploy.sh [--ignore-thread <id>]... [--force] [--interrupt-running] | --status | --rollback | --switch-to-bundle | --switch-to-source)" >&2; exit 2 ;;
   esac
   shift
 done
+if [ "$ROLLBACK" = 1 ] && [ -n "$SWITCH" ]; then
+  echo "redeploy: --rollback and --switch-to-$SWITCH cannot be combined" >&2
+  exit 2
+fi
+# Switching and rolling back always restart, even when origin/main is already what is serving.
+{ [ "$ROLLBACK" = 1 ] || [ -n "$SWITCH" ]; } && FORCE=1
 
 DEPLOY_DIR="${T3_DEPLOY_DIR:-/home/dgordon/projects/meta/t3code-v2}"
 SERVICE="${T3_SERVICE:-t3code.service}"
@@ -88,6 +109,15 @@ MISE_BIN="${T3_MISE_BIN:-$HOME/.local/bin/mise}"
 # it carries the idle checker and names the chat that is running the deploy.
 SKILL_REPO="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 CALLER_TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+# The bundled server: builds live beside the checkout's node_modules (the bundle loads node-pty
+# and the other native/external packages from there). The unit runs BUNDLE_ENTRY through the
+# stable `current` link once switched; SOURCE_ENTRY is what it runs before that.
+BUNDLES_DIR="$DEPLOY_DIR/apps/server/.deploy-bundles"
+BUNDLE_ENTRY="$BUNDLES_DIR/current/bin.mjs"
+SOURCE_ENTRY="$DEPLOY_DIR/apps/server/src/bin.ts"
+BUNDLE_TOOL=("$MISE_BIN" exec node@24 -- node "$SKILL_REPO/scripts/server-bundle.ts")
+DROPIN_DIR="${T3_UNIT_DROPIN_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$SERVICE.d}"
+DROPIN_FILE="$DROPIN_DIR/90-run-bundle.conf"
 
 # --- guard: only run on the actual deploy host ---
 if [ ! -e "$DEPLOY_DIR/.git" ]; then
@@ -101,6 +131,33 @@ fi
 
 export PATH="$HOME/.local/share/mise/shims:$DEPLOY_DIR/node_modules/.bin:$PATH"
 export CI=true
+
+# --- what the unit runs: the bundle (switched) or the source (not yet) ---
+# The unit's effective ExecStart argv, as systemd has it loaded.
+unit_exec_argv() {
+  systemctl --user show "$SERVICE" -p ExecStart --value 2>/dev/null |
+    sed -n 's/.*argv\[\]=\(.*\) ; ignore_errors=.*/\1/p' || true
+}
+unit_runs_bundle() { unit_exec_argv | grep -qF "$BUNDLE_ENTRY"; }
+RUN_MODE=source
+unit_runs_bundle && RUN_MODE=bundle
+# What this deploy restarts into.
+TARGET_MODE="${SWITCH:-$RUN_MODE}"
+# The commit the service serves: the bundle's build in bundle mode, the checkout otherwise.
+served_sha() {
+  if [ "$RUN_MODE" = bundle ]; then
+    sed -n 's/^commit=//p' "$BUNDLES_DIR/current/BUILD" 2>/dev/null || true
+  else
+    git -C "$DEPLOY_DIR" rev-parse HEAD 2>/dev/null || true
+  fi
+}
+describe_runs() {
+  if [ "$RUN_MODE" = bundle ]; then
+    echo "bundle $(readlink "$BUNDLES_DIR/current" 2>/dev/null || echo '(current link MISSING)') (previous: $(readlink "$BUNDLES_DIR/previous" 2>/dev/null || echo none))"
+  else
+    echo "source $SOURCE_ENTRY"
+  fi
+}
 
 # --- coordination with other /redeploy calls ---
 mkdir -p "$STATE_DIR"
@@ -133,6 +190,7 @@ if [ "$SHOW_STATUS" = 1 ]; then
   else
     echo "deploy: none in progress (last phase: $(state_get phase))"
   fi
+  echo "runs:        $(describe_runs)"
   echo "deployed:    $(deployed_sha | cut -c1-10)"
   echo "origin/main: $(printf '%s' "$REMOTE_MAIN" | cut -c1-10)"
   if [ -n "$REMOTE_MAIN" ] && [ "$REMOTE_MAIN" = "$(deployed_sha)" ]; then
@@ -147,6 +205,11 @@ fi
 # A deploy is already waiting or building: join it instead of deploying a second time.
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
+  if [ "$ROLLBACK" = 1 ] || [ -n "$SWITCH" ]; then
+    echo "redeploy: another redeploy is pending (phase: $(state_get phase), started by $(state_get holder))." >&2
+    echo "  --rollback / --switch-to-* never join it; re-run once it has finished (bash \"$0\" --status)." >&2
+    exit 3
+  fi
   printf '%s\t%s\t%s\n' "$(date -Is)" "$REQUESTER" "$REMOTE_MAIN" >>"$JOINERS_FILE"
   if [ "$INTERRUPT" = 1 ]; then
     printf '%s\n' "$REQUESTER" >"$INTERRUPT_FILE"
@@ -178,10 +241,58 @@ if [ "$(state_get phase)" = restarting ] && [ -n "$(state_get unit)" ] &&
   exit 3
 fi
 if [ "$FORCE" = 0 ] && [ -n "$REMOTE_MAIN" ] && [ "$REMOTE_MAIN" = "$(deployed_sha)" ] &&
-  [ "$(git -C "$DEPLOY_DIR" rev-parse HEAD 2>/dev/null)" = "$REMOTE_MAIN" ] &&
+  [ "$(served_sha)" = "$REMOTE_MAIN" ] &&
   systemctl --user is-active --quiet "$SERVICE"; then
   echo "redeploy: origin/main (${REMOTE_MAIN:0:10}) is already deployed and serving — nothing to do. (--force to redeploy anyway)"
   exit 0
+fi
+
+# The one-time unit switch and the rollback are checked before anything waits or moves.
+DROPIN_EXEC=""
+case "$SWITCH" in
+  bundle)
+    if [ "$RUN_MODE" = bundle ]; then
+      echo "redeploy: $SERVICE already runs the bundle ($(describe_runs)) — nothing to switch." >&2
+      exit 2
+    fi
+    exec_argv="$(unit_exec_argv)"
+    if [ "$(printf '%s\n' "$exec_argv" | grep -c .)" != 1 ] || [[ "$exec_argv" != *"$SOURCE_ENTRY"* ]]; then
+      echo "redeploy: cannot switch: $SERVICE's ExecStart does not run $SOURCE_ENTRY:" >&2
+      echo "  ${exec_argv:-<none>}" >&2
+      exit 2
+    fi
+    # Written verbatim into a unit file, where % and $ would expand and quotes would split.
+    if [[ "$exec_argv" == *[%\$\"\'\\]* ]]; then
+      echo "redeploy: cannot switch: ExecStart has characters this script will not copy into a drop-in: $exec_argv" >&2
+      exit 2
+    fi
+    DROPIN_EXEC="${exec_argv/"$SOURCE_ENTRY"/"$BUNDLE_ENTRY"}"
+    ;;
+  source)
+    if [ "$RUN_MODE" = source ]; then
+      echo "redeploy: $SERVICE already runs from source — nothing to switch." >&2
+      exit 2
+    fi
+    if [ ! -e "$DROPIN_FILE" ]; then
+      echo "redeploy: cannot switch: $SERVICE runs the bundle, but not through $DROPIN_FILE." >&2
+      echo "  Its ExecStart: $(unit_exec_argv)" >&2
+      exit 2
+    fi
+    ;;
+esac
+if [ "$ROLLBACK" = 1 ]; then
+  if [ "$RUN_MODE" != bundle ]; then
+    echo "redeploy: --rollback needs the bundle; $SERVICE runs from source. Roll back by redeploying an older main." >&2
+    exit 2
+  fi
+  if [ ! -e "$BUNDLES_DIR/previous/BUILD" ]; then
+    echo "redeploy: --rollback: no previous build in $BUNDLES_DIR." >&2
+    exit 2
+  fi
+fi
+if [ "$TARGET_MODE" = source ] && [ -z "$SWITCH" ]; then
+  echo "NOTE: $SERVICE still runs the server from source. Switching it to the bundled build is a"
+  echo "      one-time, owner-approved step: bash \"$0\" --switch-to-bundle"
 fi
 HOLDS_LOCK=1
 : >"$JOINERS_FILE"
@@ -308,7 +419,8 @@ pause_import_timer() {
 # it must deliver whatever lands on origin/main until the very moment of the restart: after
 # the pre-restart idle gate, re-fetch and, if origin/main moved, sync and build again.
 round=0
-while :; do
+NEW_BUILD=""
+while [ "$ROLLBACK" = 0 ]; do
   round=$((round + 1))
   write_state waiting
   wait_until_idle "before checkout"
@@ -331,10 +443,18 @@ while :; do
   ( cd "$DEPLOY_DIR" && pnpm install --prefer-offline 9>&- )
 
   echo "==> Building web bundle"
-  # Prod runs the server from source and serves apps/web/dist, so only the web
-  # bundle is needed (same as test-deploy). The root `pnpm build` also builds the
-  # Electron desktop app, which needs libsecret headers this headless box lacks.
+  # Only the web client and (in bundle mode) the server bundle are needed. The root
+  # `pnpm build` also builds the Electron desktop app, which needs libsecret headers this
+  # headless box lacks.
   ( cd "$DEPLOY_DIR" && pnpm --filter @t3tools/web build 9>&- )
+
+  if [ "$TARGET_MODE" = bundle ]; then
+    # A fresh build dir per round, carrying its own copy of the web client. The running server
+    # keeps reading its own build dir, so nothing it uses changes here.
+    echo "==> Building the server bundle"
+    NEW_BUILD="$("${BUNDLE_TOOL[@]}" build "$DEPLOY_DIR" 9>&-)"
+    echo "    built $NEW_BUILD"
+  fi
 
   # The build takes minutes, so conversations may have started since the first gate.
   write_state waiting-for-restart
@@ -349,6 +469,11 @@ while :; do
   fi
   echo "==> origin/main moved to ${LATEST_FULL:0:10} while $TARGET_SHORT was building — syncing again"
 done
+if [ "$ROLLBACK" = 1 ]; then
+  # Nothing is fetched or built: the checkout stays where it is and only `current` moves back.
+  write_state waiting-for-restart
+  wait_until_idle "before rollback"
+fi
 
 if [ -s "$JOINERS_FILE" ]; then
   echo "==> Also requested while this deploy was pending (all covered by it):"
@@ -372,6 +497,49 @@ if [ "$INTERRUPT" = 1 ]; then
   fi
 fi
 rm -f "$INTERRUPT_FILE"
+
+# Point what the unit starts at the new build, last thing before the restart. Each flip is a
+# rename(2): the unit sees the old build or the new one, never a half-built one.
+if [ "$ROLLBACK" = 1 ]; then
+  echo "==> Rolling back: $("${BUNDLE_TOOL[@]}" rollback "$DEPLOY_DIR")"
+  TARGET_FULL="$(sed -n 's/^commit=//p' "$BUNDLES_DIR/current/BUILD")"
+  TARGET_SHORT="$(git -C "$DEPLOY_DIR" rev-parse --short "$TARGET_FULL" 2>/dev/null || echo "${TARGET_FULL:0:10}")"
+  TARGET_SUBJ="rollback to build $(readlink "$BUNDLES_DIR/current")"
+  ST_TARGET="$TARGET_FULL"
+elif [ "$TARGET_MODE" = bundle ]; then
+  echo "==> Activating $("${BUNDLE_TOOL[@]}" activate "$DEPLOY_DIR" "$NEW_BUILD")"
+fi
+case "$SWITCH" in
+  bundle)
+    echo "==> Switching $SERVICE to the bundle: $DROPIN_FILE"
+    mkdir -p "$DROPIN_DIR"
+    {
+      echo "# Written by redeploy.sh --switch-to-bundle on $(date -Is). Runs the bundled server through"
+      echo "# the stable link every redeploy flips. Undo: redeploy.sh --switch-to-source"
+      echo "[Service]"
+      echo "ExecStart="
+      echo "ExecStart=$DROPIN_EXEC"
+    } >"$DROPIN_FILE.tmp.$$"
+    mv -f "$DROPIN_FILE.tmp.$$" "$DROPIN_FILE"
+    systemctl --user daemon-reload
+    if ! unit_runs_bundle; then
+      rm -f "$DROPIN_FILE"
+      systemctl --user daemon-reload
+      echo "redeploy: $SERVICE did not pick up $DROPIN_FILE — removed it again; nothing was restarted." >&2
+      exit 1
+    fi
+    ;;
+  source)
+    echo "==> Switching $SERVICE back to the source: removing $DROPIN_FILE"
+    rm -f "$DROPIN_FILE"
+    systemctl --user daemon-reload
+    if unit_runs_bundle; then
+      echo "redeploy: $SERVICE still runs the bundle after removing $DROPIN_FILE — not restarting." >&2
+      echo "  Its ExecStart: $(unit_exec_argv)" >&2
+      exit 1
+    fi
+    ;;
+esac
 
 echo "==> Build OK. Firing detached restart of $SERVICE"
 echo "    (this chat's session will drop when the server restarts)"
@@ -406,7 +574,26 @@ systemd-run --user --collect --unit="$UNIT" bash -c "
     if ( cd '$DEPLOY_DIR/apps/server' && '$MISE_BIN' exec node@24 -- node src/bin.ts nudge --id '$UNIT' --message '$NUDGE_MESSAGE' --base-dir '$T3_BASE_DIR' ${NUDGE_IDS[*]:-} ) >/tmp/t3-redeploy-nudge.log 2>&1; then nudged=sent; else nudged=failed; fi
   fi
   resume_timer
-  [ \"\$code\" = '200' ] && git -C '$DEPLOY_DIR' rev-parse HEAD > '$DEPLOYED_FILE'
+  if [ '$TARGET_MODE' = bundle ]; then
+    served=\$(sed -n 's/^commit=//p' '$BUNDLES_DIR/current/BUILD' 2>/dev/null)
+    runs=\"bundle \$(readlink '$BUNDLES_DIR/current') (previous: \$(readlink '$BUNDLES_DIR/previous' 2>/dev/null || echo none))\"
+    # Only once the new server answers: the build the old server ran from stays as previous.
+    pruned=skipped
+    if [ \"\$code\" = '200' ]; then
+      if out=\$('$MISE_BIN' exec node@24 -- node '$SKILL_REPO/scripts/server-bundle.ts' prune '$DEPLOY_DIR' 2>&1); then
+        pruned=\"\$(printf '%s\n' \"\$out\" | grep -c '^removed') old build(s)\"
+      else
+        pruned=failed
+      fi
+    else
+      runs=\"\$runs -- the new build did not answer; roll back with: bash $0 --rollback\"
+    fi
+    runs=\"\$runs, pruned=\$pruned\"
+  else
+    served=\$(git -C '$DEPLOY_DIR' rev-parse HEAD)
+    runs='source $SOURCE_ENTRY'
+  fi
+  [ \"\$code\" = '200' ] && echo \"\$served\" > '$DEPLOYED_FILE'
   {
     echo \"redeploy \$(date -Is)\"
     echo \"target=$TARGET_SHORT ($TARGET_SUBJ)\"
@@ -415,7 +602,8 @@ systemd-run --user --collect --unit="$UNIT" bash -c "
     echo \"public=\$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' '$PUBLIC_URL' 2>/dev/null)\"
     echo \"notice=\$notice\"
     echo \"nudged=\$nudged (${#NUDGE_IDS[@]} thread(s); details in /tmp/t3-redeploy-nudge.log)\"
-    echo \"served-commit=\$(git -C '$DEPLOY_DIR' rev-parse --short HEAD)\"
+    echo \"served-commit=\$(git -C '$DEPLOY_DIR' rev-parse --short \"\$served\" 2>/dev/null || echo \"\$served\")\"
+    echo \"runs=\$runs\"
     echo \"import-timer=\$(systemctl --user is-active '$IMPORT_TIMER' 2>/dev/null) (paused-by-redeploy=$TIMER_PAUSED)\"
   } > '$STATUS_LOG' 2>&1
 "

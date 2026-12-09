@@ -40,9 +40,17 @@ gh pr create --repo DanielGGordon/t3code --base main --head t3code/<slug> --fill
 node scripts/test-deploy.ts --pr <pr-url> --note "<short description>" --comment
 ```
 
-`test-deploy` claims a free slot from the pool of 10 (external `7444–7453` ⇄ loopback `3774–3783`), seeds an isolated `--base-dir` (secrets + settings copied, fresh DB), builds `@t3tools/web`, starts a `t3-test-<port>.service` transient user unit on loopback, mints a `--ttl 1h` pairing link, posts the test link to the PR (with `--comment`), and prints the handoff message below.
+`test-deploy` claims a free slot from the pool of 10 (external `7444–7453` ⇄ loopback `3774–3783`), seeds an isolated `--base-dir` (secrets + settings copied, fresh DB), builds `@t3tools/web` and the bundled server, starts a `t3-test-<port>.service` transient user unit on loopback, mints a `--ttl 1h` pairing link, posts the test link to the PR (with `--comment`), and prints the handoff message below.
 
 If the branch already holds a slot (a redeploy after review fixes), `test-deploy` **reuses that slot and its persisted base-dir** — same port, same URL, rebuild + restart in place, session preserved, **no re-pair**. It never consumes a second slot for the same branch.
+
+### What a slot runs
+
+The same bundled server build prod runs once its unit is switched (see the `redeploy` skill): `scripts/server-bundle.ts` packs `apps/server` into a fresh `apps/server/.deploy-bundles/<UTC stamp>-<sha>/` in the worktree, with its own copy of `apps/web/dist` as `client/`, smoke-checks it, and points the slot's link `.deploy-bundles/slot-<port>` at it; the unit runs `.deploy-bundles/slot-<port>/bin.mjs`. The build must live in the worktree: the bundle loads node-pty and the other external packages from `apps/server/node_modules`. Once the new instance serves, builds no link points at are deleted; `test-teardown` removes the slot's link and build. The directory ignores itself, so it never shows in `git status`.
+
+`--from-source` runs `apps/server/src/bin.ts` instead (the old behaviour), for when the bundle itself is what you are debugging. The pairing CLI (`test-status --pair`) always runs from source; it talks to either through the slot's base-dir.
+
+Packing peaks at about 3.5 GB of memory for a few seconds (on top of the web build), and a build is ~360 MB on disk. Concurrent test deploys build in their own worktrees and do not share any build state, so they need no lock; on this box (125 GB RAM) a few at once is fine, but a small host should not run several deploys at the same time.
 
 ## Post the test link to the PR (mandatory)
 
@@ -224,16 +232,11 @@ Until `test-deploy` can open the PR for you (needs `gh` authenticated), it still
 
 ```bash
 gh pr merge <pr> --repo DanielGGordon/t3code --squash --delete-branch
-git -C /home/dgordon/projects/meta/t3code-v2 fetch origin
-git -C /home/dgordon/projects/meta/t3code-v2 checkout main
-git -C /home/dgordon/projects/meta/t3code-v2 pull --ff-only origin main
-( cd /home/dgordon/projects/meta/t3code-v2 && vp run --filter @t3tools/web build )
-# restart prod ONLY if server code changed AND the user says so:
-#   systemctl --user restart t3code.service
+# then /redeploy (the redeploy skill), never a manual checkout, build or systemctl restart
 node scripts/test-teardown.ts --port <port> --purge --remove-worktree
 ```
 
-Web-only changes never restart prod — the rebuilt `apps/web/dist` is served per-request. Restarting `t3code.service` restarts your own host process context if you run inside it, so always confirm with the user and expect the command to interrupt the session.
+`/redeploy` syncs the prod checkout, builds, waits for every thread to be idle and restarts `t3code.service` through a detached unit. Once prod runs the bundle, a build carries its own web client, so web-only changes also reach users only through that restart. Restarting `t3code.service` restarts your own host process context if you run inside it, so always confirm with the user and expect the command to interrupt the session.
 
 ## First-time setup (once per box, needs the user)
 
@@ -302,6 +305,6 @@ The agent **cannot** authenticate `gh` non-interactively without a secret the us
 
 - No rewrites of prod Caddy config beyond the pool's own blocks (the marked `t3-test-pool-hosts` block in `t3-trusted.Caddyfile`, the legacy `7444–7453` blocks in `Caddyfile`). No touching any other site.
 - No auto-merge of PRs. Merging happens only after explicit user approval.
-- No prod restarts except the explicit, user-approved post-merge step; web-only changes never restart prod.
+- No prod restarts except the explicit, user-approved post-merge `/redeploy`.
 - No `--host 0.0.0.0` / direct internet binding for test instances (loopback + Caddy only).
 - No modification of prod's `~/.t3/userdata` — test data lives entirely under `~/.t3-test-deploy/`.

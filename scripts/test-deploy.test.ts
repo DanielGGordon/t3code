@@ -36,6 +36,12 @@ it("rejects an invalid --seed before any deployment side effect", () => {
   assert.include(result.stderr, "Invalid --seed");
 });
 
+it("accepts --from-source (the escape hatch from the bundled server)", () => {
+  const result = run(["--from-source", "--seed", "bogus"]);
+  assert.notEqual(result.status, 0);
+  assert.include(result.stderr, "Invalid --seed");
+});
+
 it("refuses a non-t3code branch (guarding prod-shaped deploys)", () => {
   // A fresh temp dir is not a git repo, so git rev-parse fails; either way the
   // script must exit non-zero without claiming a slot / touching prod.

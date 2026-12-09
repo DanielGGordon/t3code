@@ -8,10 +8,12 @@
 //
 // Base-dir is KEPT by default so re-reviewing the same branch keeps the user
 // paired (30-day session). --purge only when the branch is abandoned/merged.
+// The slot's server build (in its worktree) is always removed; a redeploy rebuilds it.
 
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
+import { releaseLink, slotLinkName } from "./server-bundle.ts";
 import {
   assertNotProd,
   EXTERNAL_PORT_BASE,
@@ -172,6 +174,20 @@ function main(): void {
   // Release the claim.
   releaseClaim(externalPort);
   process.stdout.write(`[test-teardown] released claim for slot ${externalPort}\n`);
+
+  // The slot's server build lives in its worktree; drop it now that nothing runs it.
+  if (claim && claim.worktreePath.length > 0 && claim.worktreePath !== PROD_DIR) {
+    try {
+      const removed = releaseLink(claim.worktreePath, slotLinkName(externalPort));
+      if (removed.length > 0) {
+        process.stdout.write(`[test-teardown] removed server build(s) ${removed.join(", ")}\n`);
+      }
+    } catch (error) {
+      process.stderr.write(
+        `[test-teardown] could not remove the slot's server build: ${(error as Error).message}\n`,
+      );
+    }
+  }
 
   if (values.purge) {
     purgeBaseDir(externalPort);
