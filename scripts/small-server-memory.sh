@@ -19,6 +19,8 @@
 # never changes a swap device, zram setup, or earlyoom install it did not make.
 # A bootstrap shim like scripts/install.sh: plain shell, no Node required.
 set -euo pipefail
+# Debian leaves the sbin directories (swapon, sysctl, modinfo) off a normal user's PATH.
+PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
 STATE_DIR=/var/lib/t3code-memory
 ZRAM_HELPER=/usr/local/sbin/t3code-zram
@@ -28,7 +30,9 @@ ZRAM_RUN_FILE=/run/t3code-zram.dev
 SWAPFILE=/t3code.swapfile
 SWAPFILE_UNIT=t3code.swapfile.swap # systemd-escape -p --suffix=swap /t3code.swapfile
 SWAPFILE_UNIT_PATH=/etc/systemd/system/$SWAPFILE_UNIT
-SYSCTL_FILE=/etc/sysctl.d/90-t3code-memory.conf
+# 99- and "t3code" sort after 99-sysctl.conf (/etc/sysctl.conf), so an old swappiness
+# line there does not undo this file at boot.
+SYSCTL_FILE=/etc/sysctl.d/99-t3code-memory.conf
 EARLYOOM_DROP_IN_DIR=/etc/systemd/system/earlyoom.service.d
 EARLYOOM_DROP_IN=$EARLYOOM_DROP_IN_DIR/90-t3code.conf
 PROTECT_DROP_IN_NAME=90-t3code-protect.conf
@@ -78,7 +82,8 @@ human() { # bytes -> "1.5 GiB"
   awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.1f GiB", b / 1073741824; else printf "%d MiB", b / 1048576 }'
 }
 
-meminfo_bytes() { awk -v k="$1:" '$1 == k { print $2 * 1024 }' /proc/meminfo; }
+# printf, not print: mawk before 1.3.4-2024 prints values above 2^31 as 4.1e+09.
+meminfo_bytes() { awk -v k="$1:" '$1 == k { printf "%.0f\n", $2 * 1024 }' /proc/meminfo; }
 
 kernel_at_least() { # major minor
   local major minor
@@ -132,8 +137,19 @@ detect() {
     container=$(systemd-detect-virt --container 2>/dev/null || true)
     [ -n "$container" ] || container=none
   fi
-  if [ "$container" = none ] && [ -e /proc/user_beancounters ] && [ ! -e /proc/vz/version ]; then
-    container=openvz
+  # Minimal container images often lack systemd-detect-virt.
+  if [ "$container" = none ]; then
+    if [ -e /proc/user_beancounters ] && [ ! -e /proc/vz/version ]; then
+      container=openvz
+    elif [ -e /.dockerenv ]; then
+      container=docker
+    elif [ -e /run/.containerenv ]; then
+      container=podman
+    elif [ -s /run/systemd/container ]; then
+      container=$(cat /run/systemd/container)
+    elif grep -qa '^container=' /proc/1/environ 2>/dev/null; then
+      container=$(tr '\0' '\n' </proc/1/environ | sed -n 's/^container=//p' | head -n 1)
+    fi
   fi
   virt=$(systemd-detect-virt --vm 2>/dev/null || true)
   [ -n "$virt" ] || virt=none
@@ -156,12 +172,10 @@ detect() {
   # Active swap, split into what this script made and everything else.
   our_zram_dev=""
   [ -r "$ZRAM_RUN_FILE" ] && our_zram_dev=$(cat "$ZRAM_RUN_FILE")
-  foreign_zram="" foreign_disk="" our_swapfile_active=no
+  foreign_zram="" foreign_disk=""
   while read -r name type; do
     [ -n "$name" ] || continue
-    if [ "$name" = "$SWAPFILE" ]; then
-      our_swapfile_active=yes
-    elif [ -n "$our_zram_dev" ] && [ "$name" = "$our_zram_dev" ]; then
+    if [ "$name" = "$SWAPFILE" ] || { [ -n "$our_zram_dev" ] && [ "$name" = "$our_zram_dev" ]; }; then
       :
     elif [[ "$name" == /dev/zram* ]]; then
       foreign_zram+="$name "
@@ -207,7 +221,9 @@ decide() {
   do_zram=no do_swapfile=no do_sysctl=no do_earlyoom=no
   swapfile_bytes=$SWAPFILE_BYTES
 
-  if [ "$our_zram_installed" = yes ]; then
+  if [ "$our_zram_installed" = yes ] && [ "$zram_module" = no ]; then
+    do_zram=no-module # usually a kernel update without the extra modules package
+  elif [ "$our_zram_installed" = yes ]; then
     do_zram=keep
   elif [ -n "$foreign_zram" ] || [ -n "$foreign_zram_config" ]; then
     do_zram=foreign
@@ -242,7 +258,7 @@ decide() {
   fi
 
   case "$do_zram" in
-    yes | keep) do_sysctl=yes ;;
+    yes | keep | no-module) do_sysctl=yes ;;
     foreign) [ -n "$foreign_zram" ] && do_sysctl=yes ;;
   esac
 
@@ -279,7 +295,7 @@ EOF
 
 SYSCTL_KEYS="vm.swappiness vm.page-cluster vm.watermark_scale_factor vm.watermark_boost_factor"
 
-EARLYOOM_AVOID='^(sshd|systemd|systemd-.*|tailscaled|dbus-daemon|dbus-broker|init|journald)$$'
+EARLYOOM_AVOID='^(sshd|sshd-session|sshd-auth|systemd|systemd-.*|tailscaled|dbus-daemon|dbus-broker|init|journald)$$'
 EARLYOOM_PREFER='^(cc1|cc1plus|rustc|ld|ld.lld|ld.gold|mold|java|kotlin.*|go|cargo|clang.*|esbuild|chrome|chromium|headless_shell)$$'
 
 earlyoom_contents() {
@@ -304,13 +320,16 @@ RUN_FILE=/run/t3code-zram.dev
 GiB=1073741824
 case "${1:-}" in
   start)
-    ram=$(awk '$1 == "MemTotal:" { print $2 * 1024 }' /proc/meminfo)
+    ram=$(awk '$1 == "MemTotal:" { printf "%.0f\n", $2 * 1024 }' /proc/meminfo)
     if [ "$ram" -le $((6 * GiB)) ]; then size=$ram; else
       size=$((ram / 2))
       [ "$size" -lt $((4 * GiB)) ] && size=$((4 * GiB))
       [ "$size" -gt $((8 * GiB)) ] && size=$((8 * GiB))
     fi
-    modprobe zram 2>/dev/null || [ -e /sys/class/zram-control ]
+    if ! modprobe zram 2>/dev/null && [ ! -e /sys/class/zram-control ]; then
+      echo "no zram kernel module for $(uname -r); the swap file still works" >&2
+      exit 1
+    fi
     dev=""
     for algorithm in zstd lz4 lzo-rle lzo; do
       dev=$(zramctl --find --size "$size" --algorithm "$algorithm" 2>/dev/null) && break
@@ -379,6 +398,7 @@ show_memory() {
   local swaps
   swaps=$(swapon --show 2>/dev/null || true)
   if [ -n "$swaps" ]; then printf '%s\n' "$swaps" | sed 's/^/  /'; else say "  (no swap)"; fi
+  command -v free >/dev/null 2>&1 || return 0 # minimal containers lack procps
   say "free -h:"
   free -h | sed 's/^/  /'
 }
@@ -426,13 +446,23 @@ report() {
   say "  Kernel: $(uname -r)   Virtualization: $virt   Container: $container"
   say "  RAM: $(human "$ram")   cgroup v2: $cgroup2   Memory pressure info (PSI): $psi"
   say "  zram kernel module: $zram_module   Root filesystem: $root_fs ($(human "$root_free") free)"
-  say "  systemd-oomd: $oomd_active   earlyoom: ${earlyoom_bin:+installed}${earlyoom_bin:-not installed}$([ "$earlyoom_active" = yes ] && echo ", running")"
+  say "  systemd-oomd: $oomd_active   earlyoom: $([ -n "$earlyoom_bin" ] && echo installed || echo "not installed")$([ "$earlyoom_active" = yes ] && echo ", running")"
   section "Current memory"
   show_memory
   section "Current sysctls"
   local key
   for key in $SYSCTL_KEYS; do say "  $key = $(sysctl -n "$key" 2>/dev/null || echo '?')"; done
   t3_user_report
+}
+
+zram_module_hint() {
+  [ "$os_id" = ubuntu ] || return 0
+  # The -generic metapackage keeps the extra modules installed through kernel updates.
+  case "$(uname -r)" in
+    *-generic) plan "  To add it (about 1 GB of disk): sudo apt install linux-modules-extra-$(uname -r) linux-image-generic" ;;
+    *) plan "  It may be in: sudo apt install linux-modules-extra-$(uname -r)" ;;
+  esac
+  plan "  Then run --apply again."
 }
 
 explain_plan() {
@@ -443,11 +473,21 @@ explain_plan() {
     foreign) plan "Leave zram alone: another setup exists ($(trim "$foreign_zram$foreign_zram_config"))." ;;
     unavailable)
       plan "Skip zram: this kernel has no zram module."
-      [ "$os_id" = ubuntu ] && plan "  It may be in: sudo apt install linux-modules-extra-$(uname -r)"
+      zram_module_hint
+      ;;
+    no-module)
+      plan "zram swap from this script is set up, but this kernel has no zram module (a kernel update can do this), so it is off."
+      zram_module_hint
       ;;
   esac
   case "$do_swapfile" in
-    yes) plan "Add a $(human "$swapfile_bytes") swap file at $SWAPFILE (priority 10, used after zram)." ;;
+    yes)
+      if [ "$do_zram" = yes ] || [ "$do_zram" = keep ]; then
+        plan "Add a $(human "$swapfile_bytes") swap file at $SWAPFILE (priority 10, used after zram)."
+      else
+        plan "Add a $(human "$swapfile_bytes") swap file at $SWAPFILE."
+      fi
+      ;;
     keep) plan "The swap file from this script is already set up; keep it." ;;
     foreign) plan "Skip the swap file: disk swap already exists ($(trim "$foreign_disk"))." ;;
     skipped) plan "Skip the swap file (--no-swapfile)." ;;
@@ -477,6 +517,7 @@ explain_plan() {
 
 require_root() {
   [ "$(id -u)" -eq 0 ] || fail "--$mode changes system settings. Run it with sudo; --check works without."
+  refuse_containers
   [ "$has_systemd" = yes ] || fail "this system is not running systemd."
 }
 
@@ -490,20 +531,27 @@ refuse_containers() {
   fi
 }
 
-write_file() { # path mode, contents on stdin
+changed=no
+
+write_file() { # path mode contents; sets changed=yes unless the file already matches
   local tmp
   mkdir -p "$(dirname "$1")"
   tmp=$(mktemp "$1.XXXXXX")
-  cat >"$tmp"
+  printf '%s\n' "$3" >"$tmp"
   chmod "$2" "$tmp"
+  if [ -f "$1" ] && cmp -s "$tmp" "$1" && [ "$(stat -c %a "$1")" = "$2" ]; then
+    rm -f "$tmp"
+    return 0
+  fi
   mv -f "$tmp" "$1"
+  changed=yes
 }
 
 save_sysctls_once() {
   [ -e "$STATE_DIR/sysctl.before" ] && return
-  local key
-  for key in $SYSCTL_KEYS; do printf '%s = %s\n' "$key" "$(sysctl -n "$key")"; done |
-    write_file "$STATE_DIR/sysctl.before" 600
+  local key saved=""
+  for key in $SYSCTL_KEYS; do saved+="$key = $(sysctl -n "$key")"$'\n'; done
+  write_file "$STATE_DIR/sysctl.before" 600 "${saved%$'\n'}"
 }
 
 make_swapfile() {
@@ -514,77 +562,109 @@ make_swapfile() {
     dd if=/dev/zero of="$SWAPFILE" bs=1M count=$((swapfile_bytes / MiB)) status=none
   fi
   mkswap -L t3code-swap "$SWAPFILE" >/dev/null
+  changed=yes
 }
+
+# Waits for unattended-upgrades, which often holds the dpkg lock on a fresh server;
+# needrestart (Ubuntu) would otherwise print its report into our output.
+apt_get() { DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -o DPkg::Lock::Timeout=300 "$@"; }
 
 apply() {
   require_root
-  refuse_containers
   explain_plan
   section "Before"
   show_memory
   mkdir -p "$STATE_DIR"
   chmod 700 "$STATE_DIR"
 
-  if [ "$do_zram" = yes ] || [ "$do_zram" = keep ]; then
-    zram_helper_contents | write_file "$ZRAM_HELPER" 755
-    zram_unit_contents | write_file "$ZRAM_UNIT_PATH" 644
+  if [ "$do_zram" = yes ] || [ "$do_zram" = keep ] || [ "$do_zram" = no-module ]; then
+    write_file "$ZRAM_HELPER" 755 "$(zram_helper_contents)"
+    write_file "$ZRAM_UNIT_PATH" 644 "$(zram_unit_contents)"
     systemctl daemon-reload
     systemctl enable --quiet "$ZRAM_UNIT"
-    if ! systemctl is-active --quiet "$ZRAM_UNIT"; then
+    if [ "$do_zram" = no-module ]; then
+      say "zram stays off until this kernel has the zram module; the swap file still works."
+    elif ! systemctl is-active --quiet "$ZRAM_UNIT"; then
       systemctl start "$ZRAM_UNIT" || fail "could not start zram swap; see: journalctl -u $ZRAM_UNIT"
+      changed=yes
     fi
   fi
 
   if [ "$do_swapfile" = yes ] || [ "$do_swapfile" = keep ]; then
     [ -e "$SWAPFILE" ] || make_swapfile
-    swapfile_unit_contents | write_file "$SWAPFILE_UNIT_PATH" 644
+    write_file "$SWAPFILE_UNIT_PATH" 644 "$(swapfile_unit_contents)"
     systemctl daemon-reload
     systemctl enable --quiet "$SWAPFILE_UNIT"
-    systemctl is-active --quiet "$SWAPFILE_UNIT" || systemctl start "$SWAPFILE_UNIT" ||
-      fail "could not turn on $SWAPFILE; see: journalctl -u $SWAPFILE_UNIT"
+    if ! systemctl is-active --quiet "$SWAPFILE_UNIT"; then
+      systemctl start "$SWAPFILE_UNIT" || fail "could not turn on $SWAPFILE; see: journalctl -u $SWAPFILE_UNIT"
+      changed=yes
+    fi
   fi
 
   if [ "$do_sysctl" = yes ]; then
     save_sysctls_once
-    sysctl_contents | write_file "$SYSCTL_FILE" 644
+    write_file "$SYSCTL_FILE" 644 "$(sysctl_contents)"
     sysctl -q -p "$SYSCTL_FILE"
   fi
 
   if [ "$do_earlyoom" = yes ] || [ "$do_earlyoom" = keep ]; then
     if [ -z "$earlyoom_bin" ]; then
       say "Installing earlyoom..."
-      DEBIAN_FRONTEND=noninteractive apt-get install -y -q earlyoom >/dev/null 2>&1 ||
-        { apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q earlyoom >/dev/null; } ||
+      apt_get install -y -q earlyoom >/dev/null 2>&1 ||
+        { apt_get update -q >/dev/null && apt_get install -y -q earlyoom >/dev/null; } ||
         fail "could not install earlyoom (on Ubuntu it is in the universe repository)."
       : >"$STATE_DIR/earlyoom-installed"
       earlyoom_bin=$(command -v earlyoom)
+      changed=yes
     fi
-    earlyoom_contents "$earlyoom_bin" | write_file "$EARLYOOM_DROP_IN" 644
-    systemctl daemon-reload
-    systemctl enable --quiet earlyoom.service
-    systemctl restart earlyoom.service
+    local before=$changed
+    changed=no
+    write_file "$EARLYOOM_DROP_IN" 644 "$(earlyoom_contents "$earlyoom_bin")"
+    if [ "$changed" = yes ] || ! systemctl is-active --quiet earlyoom.service; then
+      systemctl daemon-reload
+      systemctl enable --quiet earlyoom.service
+      systemctl restart earlyoom.service
+      changed=yes
+    else
+      changed=$before
+    fi
   fi
 
   section "After"
   show_memory
   say ""
-  say "Done. T3 Code applies its agent memory limits at the next agent start; no restart needed."
-  [ -n "$t3_user" ] && say "If you have not yet, run as $t3_user: t3 service protect"
+  if [ "$changed" = no ]; then
+    say "Everything was already set up; nothing changed."
+  else
+    say "Done. T3 Code applies its agent memory limits at the next agent start; no restart needed."
+  fi
+  if [ -n "$t3_user" ]; then say "If you have not yet, run as $t3_user: t3 service protect"; fi
 }
 
-# swapoff must bring every swapped page back into RAM.
-can_swapoff() { # device
-  local used available
-  used=$(swapon --show=NAME,USED --bytes --noheadings --raw 2>/dev/null | awk -v d="$1" '$1 == d { print $2 }')
+# swapoff must bring every swapped page back into RAM; check both devices up
+# front so a busy machine is left exactly as it was.
+can_swapoff() {
+  local used=0 dev bytes available
+  while read -r dev bytes; do
+    if [ "$dev" = "$SWAPFILE" ] || { [ -n "$our_zram_dev" ] && [ "$dev" = "$our_zram_dev" ]; }; then
+      used=$((used + bytes))
+    fi
+  done < <(swapon --show=NAME,USED --bytes --noheadings --raw 2>/dev/null || true)
   available=$(meminfo_bytes MemAvailable)
-  [ -z "$used" ] || [ "$used" -lt $((available - 256 * MiB)) ]
+  [ "$used" -eq 0 ] || [ "$used" -lt $((available - 256 * MiB)) ]
 }
 
 undo() {
   require_root
   section "Before"
   show_memory
-  local blocked=no
+
+  if ! can_swapoff; then
+    say ""
+    say "Changed nothing: there is not enough free memory to take back what is swapped out."
+    say "Retry when the machine is quieter."
+    exit 1
+  fi
 
   if [ -e "$EARLYOOM_DROP_IN" ]; then
     rm -f "$EARLYOOM_DROP_IN"
@@ -592,7 +672,7 @@ undo() {
     systemctl daemon-reload
     if [ -e "$STATE_DIR/earlyoom-installed" ]; then
       systemctl disable --now --quiet earlyoom.service || true
-      DEBIAN_FRONTEND=noninteractive apt-get remove -y -q earlyoom >/dev/null || say "Could not remove earlyoom; remove it with apt."
+      apt_get purge -y -q earlyoom >/dev/null || say "Could not remove earlyoom; remove it with apt."
       rm -f "$STATE_DIR/earlyoom-installed"
     elif systemctl is-active --quiet earlyoom.service; then
       systemctl restart earlyoom.service
@@ -601,44 +681,32 @@ undo() {
   fi
 
   if [ -e "$SWAPFILE_UNIT_PATH" ] || [ -e "$SWAPFILE" ]; then
-    if [ "$our_swapfile_active" = yes ] && ! can_swapoff "$SWAPFILE"; then
-      say "Kept $SWAPFILE: not enough free RAM to take back what is swapped there. Retry when the machine is quieter."
-      blocked=yes
-    else
-      systemctl disable --now --quiet "$SWAPFILE_UNIT" 2>/dev/null || swapoff "$SWAPFILE" 2>/dev/null || true
-      rm -f "$SWAPFILE_UNIT_PATH" "$SWAPFILE"
-      systemctl daemon-reload
-      say "Removed the swap file."
-    fi
+    systemctl disable --now --quiet "$SWAPFILE_UNIT" 2>/dev/null || swapoff "$SWAPFILE" 2>/dev/null || true
+    rm -f "$SWAPFILE_UNIT_PATH" "$SWAPFILE"
+    systemctl daemon-reload
+    say "Removed the swap file."
   fi
 
   if [ -e "$ZRAM_UNIT_PATH" ]; then
-    if [ -n "$our_zram_dev" ] && ! can_swapoff "$our_zram_dev"; then
-      say "Kept zram swap: not enough free RAM to take back what is swapped there. Retry when the machine is quieter."
-      blocked=yes
-    else
-      systemctl disable --now --quiet "$ZRAM_UNIT" || true
-      rm -f "$ZRAM_UNIT_PATH" "$ZRAM_HELPER"
-      systemctl daemon-reload
-      say "Removed zram swap."
-    fi
+    systemctl disable --now --quiet "$ZRAM_UNIT" || true
+    rm -f "$ZRAM_UNIT_PATH" "$ZRAM_HELPER"
+    systemctl daemon-reload
+    say "Removed zram swap."
   fi
 
   if [ -e "$SYSCTL_FILE" ]; then
     rm -f "$SYSCTL_FILE"
     if [ -e "$STATE_DIR/sysctl.before" ]; then
       sysctl -q -p "$STATE_DIR/sysctl.before" || true
-      rm -f "$STATE_DIR/sysctl.before"
     fi
     # Other sysctl.d files may set the same keys.
-    sysctl -q --system >/dev/null || true
+    sysctl -q --system >/dev/null 2>&1 || true
     say "Restored the previous sysctls."
   fi
 
-  [ "$blocked" = yes ] || rm -rf "$STATE_DIR"
+  rm -rf "$STATE_DIR"
   section "After"
   show_memory
-  [ "$blocked" = no ] || exit 1
 }
 
 # ---------------------------------------------------------------------------

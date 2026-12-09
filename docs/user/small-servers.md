@@ -4,7 +4,9 @@ A cheap Linux server with 2–8 GB of memory can host T3 Code, a couple of small
 
 ## Pick a server
 
-Choose a **full virtual machine** (KVM, or what your provider calls a "cloud server" or "VPS") running Ubuntu 22.04 or newer or Debian 12 or newer. Container plans (OpenVZ, LXC, some "budget VPS" offers) cannot add swap, so nothing on this page works there.
+Choose a **full virtual machine** (KVM, or what your provider calls a "cloud server" or "VPS") running Ubuntu 22.04 or newer or Debian 12 or newer, with **at least 4 GB of memory**. 2 GB works for light use only: one or two agents writing code, without real builds.
+
+Container plans (OpenVZ, LXC, some "budget VPS" offers) cannot add swap, the overflow space the server uses when its memory is full, so nothing on this page works there. The check below tells you if your server is one.
 
 What T3 Code uses:
 
@@ -29,7 +31,12 @@ There is no limit on how many agents you run. More agents than the table suggest
 
 ## Set up swap and the out-of-memory policy
 
-The setup script adds compressed swap in memory (zram), a small swap file on disk behind it, memory settings tuned for zram, and earlyoom, which stops the largest build process if memory and swap both run out.
+The setup script adds:
+
+- **zram**: swap kept in memory, compressed. Idle memory is squeezed to a third or half of its size instead of being written to disk, which is far faster.
+- A small **swap file** on disk behind zram, for when zram is full.
+- Memory settings tuned for zram.
+- **earlyoom**: a small service that stops the largest build or tool process when memory and swap are both nearly gone, before the server freezes.
 
 1. Download the script and see what it would change. This changes nothing and does not need `sudo`:
 
@@ -38,15 +45,25 @@ The setup script adds compressed swap in memory (zram), a small swap file on dis
    bash small-server-memory.sh --check
    ```
 
-2. Apply it:
+   The end of the output, under **What --apply would do**, lists each change. If it says the server is a container instead, stop here: swap cannot be added on that plan.
+
+2. On Ubuntu, check the line `zram kernel module:`. Ubuntu's standard cloud images leave zram out, so it usually says `no`, and the plan prints the command that adds it:
+
+   ```sh
+   sudo apt install linux-modules-extra-$(uname -r) linux-image-generic
+   ```
+
+   This takes about 1 GB of disk and keeps zram working after kernel updates. No reboot is needed. Skip it and the script uses a larger swap file on disk instead, which works but is slower. Debian 12 already has zram.
+
+3. Apply it:
 
    ```sh
    sudo bash small-server-memory.sh --apply
    ```
 
-   It prints memory and swap before and after. Swap you already have is left as it is. If the check says the kernel has no zram module, it adds a larger swap file instead; on Ubuntu you can usually get zram with `sudo apt install linux-modules-extra-$(uname -r)` and a reboot, then run `--apply` again.
+   It prints memory and swap before and after. With zram, the `After` list shows `/dev/zram0` with priority 100 and `/t3code.swapfile` with priority 10. Swap, zram, or earlyoom you already had is left as it is. Running `--apply` again is safe; if nothing needs changing it says `Everything was already set up; nothing changed.` Everything comes back by itself after a reboot.
 
-3. Protect T3 Code itself. As the user that runs T3 Code (not root):
+4. Protect T3 Code itself. As the user that runs T3 Code (not root):
 
    ```sh
    t3 service protect
@@ -58,6 +75,8 @@ The setup script adds compressed swap in memory (zram), a small swap file on dis
 Nothing else needs restarting: agents started after the setup are slowed down under memory pressure instead of being stopped.
 
 Options: `--no-swapfile` skips the disk swap file, `--no-earlyoom` skips earlyoom, and `--user NAME` names the T3 Code account when you run the script as root without `sudo`.
+
+If a kernel update ever leaves the server without zram, `--check` says so and prints the command that brings it back; the swap file keeps working in the meantime.
 
 ## What happens when memory runs low
 
@@ -104,4 +123,4 @@ sudo bash small-server-memory.sh --undo
 t3 service protect --undo
 ```
 
-Undo removes only what the script added. If too much is swapped out to remove the swap safely, it says so and keeps it; run it again when the server is quieter.
+Undo removes only what the script added, including earlyoom if the script installed it, and puts the memory settings back as they were. If too much is swapped out to take back into memory safely, it says so and changes nothing; run it again when the server is quieter.
