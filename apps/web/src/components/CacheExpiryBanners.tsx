@@ -96,6 +96,25 @@ export function CacheExpiryBanners() {
     }));
   });
 
+  // A banner has nothing left to say once its cache has lapsed, so it closes itself then.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Closes persisted reminders when their expiry time passes.
+  useEffect(() => {
+    if (store.open.length === 0) return;
+    const nextExpiryMs = Math.min(...store.open.map((banner) => Date.parse(banner.expiresAt)));
+    if (!Number.isFinite(nextExpiryMs)) return;
+    const timer = setTimeout(
+      () => {
+        const now = Date.now();
+        setStore((current) => {
+          const open = current.open.filter((banner) => Date.parse(banner.expiresAt) > now);
+          return open.length === current.open.length ? current : { ...current, open };
+        });
+      },
+      Math.max(0, nextExpiryMs - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [store.open, setStore]);
+
   // Keeps the toast ids: the sync effect below closes each tile once `open` empties.
   const dismissAll = useStableCallback(() => {
     const now = Date.now();

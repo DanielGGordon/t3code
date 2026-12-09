@@ -362,6 +362,12 @@ const userMessage = (threadId: ThreadId) =>
 const keepAliveOf = (threadId: ThreadId) =>
   Effect.map(shellOf(threadId), (shell) => shell.cacheKeepAlive ?? null);
 
+/** The threads the sweep would load now. */
+const keepAliveCandidates = Effect.gen(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  return yield* projections.getCacheKeepAliveCandidates(yield* DateTime.now);
+});
+
 it.effect("turns keep-alive on and off as UI state, not activity", () =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread:keep-alive-toggle");
@@ -435,7 +441,7 @@ it.effect(
       assert.isTrue(yield* refused(forcedPing(threadId, userRun.id)));
 
       yield* TestClock.adjust("28 minutes");
-      assert.deepEqual(yield* projections.getCacheKeepAliveCandidates(), [threadId]);
+      assert.deepEqual(yield* keepAliveCandidates, [threadId]);
       const ping = yield* pingCommand(threadId);
       expect(ping).toMatchObject({
         type: "message.dispatch",
@@ -466,7 +472,7 @@ it.effect(
       assert.isNull((yield* shellOf(threadId)).latestUserAuthoredMessageAt ?? null);
       // Mid-turn the thread is busy, so the sweep sends nothing more.
       assert.isNull(yield* pingCommand(threadId));
-      assert.deepEqual(yield* projections.getCacheKeepAliveCandidates(), []);
+      assert.deepEqual(yield* keepAliveCandidates, []);
     }).pipe(Effect.provide(layerTest)),
 );
 
@@ -829,7 +835,7 @@ it.effect("pauses after the ping budget; the user's next message or the toggle r
       nudgeCount: 2,
       pausedAt: expect.anything(),
     });
-    assert.deepEqual(yield* projections.getCacheKeepAliveCandidates(), []);
+    assert.deepEqual(yield* keepAliveCandidates, []);
     yield* orchestrator.dispatch(userMessage(threadId));
     expect(yield* keepAliveOf(threadId)).toMatchObject({ nudgeCount: 0, pausedAt: null });
   }).pipe(Effect.provide(layerTest)),
@@ -849,7 +855,7 @@ it.effect(
       yield* TestClock.adjust("30 minutes");
       assert.isNull(yield* pingCommand(threadId));
       yield* TestClock.adjust("28 minutes");
-      assert.deepEqual(yield* projections.getCacheKeepAliveCandidates(), [threadId]);
+      assert.deepEqual(yield* keepAliveCandidates, [threadId]);
       // The ping the mode replaced is refused even though the cache is nearly out.
       assert.isTrue(yield* refused(forcedPing(threadId, userRun.id)));
       const compaction = yield* pingCommand(threadId);
@@ -897,7 +903,7 @@ it.effect(
       assert.isNotNull((yield* keepAliveOf(threadId))?.pausedAt ?? null);
 
       // Spent pings do not drop the thread from the sweep: the compaction is next.
-      assert.deepEqual(yield* projections.getCacheKeepAliveCandidates(), [threadId]);
+      assert.deepEqual(yield* keepAliveCandidates, [threadId]);
       assert.isNull(yield* pingCommand(threadId));
       yield* TestClock.adjust("55 minutes");
       const compaction = yield* pingCommand(threadId);
@@ -908,6 +914,64 @@ it.effect(
         nudgeCount: DEFAULT_CACHE_KEEP_ALIVE_MAX_PINGS,
         lastCompactRunId: projection.runs.at(-1)!.id,
       });
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("the sweep loads a toggled thread only while its last cache may be live", () =>
+  Effect.gen(function* () {
+    const lapsedId = ThreadId.make("thread:keep-alive-bound-lapsed");
+    yield* createIdleThread(lapsedId);
+    yield* TestClock.adjust("3 hours");
+    const liveId = ThreadId.make("thread:keep-alive-bound-live");
+    yield* createIdleThread(liveId);
+    const freshId = ThreadId.make("thread:keep-alive-bound-fresh");
+    yield* createThread(freshId);
+    // A provider-dated item can postdate the run's recorded completion; the item dates the cache,
+    // also on a run without a root node.
+    const itemDatedId = ThreadId.make("thread:keep-alive-bound-item-dated");
+    yield* createThread(itemDatedId);
+    const rootlessId = ThreadId.make("thread:keep-alive-bound-rootless");
+    yield* createThread(rootlessId);
+    const now = yield* DateTime.now;
+    const providerDated = { lastRequestAt: now, completedAt: yield* minutesFromNow(-120) };
+    yield* recordRun(runFixture(itemDatedId, 1, now), providerDated);
+    yield* recordRun({ ...runFixture(rootlessId, 1, now), rootNodeId: null }, providerDated);
+    const live = [itemDatedId, liveId, rootlessId];
+    assert.deepEqual(yield* keepAliveCandidates, live);
+
+    yield* TestClock.adjust("58 minutes");
+    for (const threadId of live) assert.isNotNull(yield* pingCommand(threadId));
+    for (const threadId of [lapsedId, freshId]) assert.isNull(yield* pingCommand(threadId));
+    yield* TestClock.adjust("3 minutes");
+    assert.isNull(yield* pingCommand(liveId));
+    assert.deepEqual(yield* keepAliveCandidates, []);
+
+    // The next turn brings a lapsed thread back.
+    yield* recordRun(runFixture(lapsedId, 2, yield* DateTime.now), {
+      lastRequestAt: yield* DateTime.now,
+    });
+    assert.deepEqual(yield* keepAliveCandidates, [lapsedId]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "a spent warm-then-compact budget keeps the thread swept until the last cache lapses",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:keep-alive-bound-compact");
+      yield* createIdleThread(threadId);
+      for (let sent = 1; sent <= DEFAULT_CACHE_KEEP_ALIVE_MAX_PINGS; sent++) {
+        yield* TestClock.adjust("55 minutes");
+        yield* pingAndFinish(threadId);
+      }
+      assert.isNotNull((yield* keepAliveOf(threadId))?.pausedAt ?? null);
+
+      yield* TestClock.adjust("59 minutes");
+      assert.deepEqual(yield* keepAliveCandidates, [threadId]);
+      expect(yield* pingCommand(threadId)).toMatchObject({ cacheKeepAliveAction: "compact" });
+      yield* TestClock.adjust("2 minutes");
+      assert.isNull(yield* pingCommand(threadId));
+      assert.deepEqual(yield* keepAliveCandidates, []);
     }).pipe(Effect.provide(layerTest)),
 );
 
@@ -1124,7 +1188,7 @@ it.effect(
       const sweep = yield* Ref.make<Effect.Effect<void>>(Effect.void);
       yield* Effect.gen(function* () {
         yield* TestClock.adjust("55 minutes");
-        assert.deepEqual(yield* projections.getCacheKeepAliveCandidates(), [childId, parentId]);
+        assert.deepEqual(yield* keepAliveCandidates, [childId, parentId]);
         yield* yield* Ref.get(sweep);
         expect(yield* keepAliveOf(childId)).toMatchObject({
           mode: "warm",
@@ -1165,7 +1229,6 @@ const parentAndChild = (parentId: ThreadId, childId: ThreadId) =>
 
 it.effect("a delegate child stays warm while its parent waits on a running sibling", () =>
   Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
     const parentId = ThreadId.make("thread:keep-alive-sibling-parent");
     const childId = ThreadId.make("thread:keep-alive-sibling-child");
     const parentRun = yield* parentAndChild(parentId, childId);
@@ -1209,7 +1272,7 @@ it.effect("a delegate child stays warm while its parent waits on a running sibli
     const sweep = yield* Ref.make<Effect.Effect<void>>(Effect.void);
     yield* Effect.gen(function* () {
       yield* TestClock.adjust("55 minutes");
-      assert.deepEqual(yield* projections.getCacheKeepAliveCandidates(), [childId]);
+      assert.deepEqual(yield* keepAliveCandidates, [childId]);
       yield* yield* Ref.get(sweep);
       expect(yield* keepAliveOf(childId)).toMatchObject({ inherited: true, nudgeCount: 1 });
     }).pipe(Effect.provide(layerRealWorker(sweep)));
@@ -1277,7 +1340,6 @@ it.effect(
 
 it.effect("an archived parent stops an inherited child", () =>
   Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
     const parentId = ThreadId.make("thread:keep-alive-archived-parent");
     const childId = ThreadId.make("thread:keep-alive-archived-child");
     yield* createIdleThread(parentId);
@@ -1291,7 +1353,7 @@ it.effect("an archived parent stops an inherited child", () =>
       threadId: parentId,
     });
     assert.isNull(yield* pingCommand(childId));
-    assert.deepEqual(yield* projections.getCacheKeepAliveCandidates(), []);
+    assert.deepEqual(yield* keepAliveCandidates, []);
   }).pipe(Effect.provide(layerTest)),
 );
 

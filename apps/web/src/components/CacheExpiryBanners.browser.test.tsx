@@ -1,7 +1,7 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 
 const testState = vi.hoisted(() => ({
   open: new Map<string, { title?: string; actionProps?: { onClick: () => void } }>(),
@@ -40,17 +40,20 @@ vi.mock(import("./ui/toast"), async (original) => ({
 
 import { CacheExpiryBanners } from "./CacheExpiryBanners";
 
-const banner = (n: number) => ({
+const NOW_MS = Date.parse("2026-11-06T00:30:00.000Z");
+
+const banner = (n: number, expiresInMs = 30 * 60_000) => ({
   key: `env:thread-${n}@2026-11-06T00:00:00.000Z`,
   environmentId: EnvironmentId.make("env"),
   threadId: ThreadId.make(`thread-${n}`),
   title: `Thread ${n}`,
   tokens: 200_000,
-  expiresAt: "2026-11-06T01:00:00.000Z",
+  expiresAt: new Date(NOW_MS + expiresInMs).toISOString(),
 });
 
 describe("CacheExpiryBanners", () => {
   it("Dismiss all closes every banner tile as well as the summary", async () => {
+    using _timers = fakeTimers({ now: NOW_MS });
     localStorage.setItem(
       "t3code:cache-expiry-banners:v1",
       JSON.stringify({ open: [banner(1), banner(2), banner(3)], dismissed: [] }),
@@ -73,5 +76,21 @@ describe("CacheExpiryBanners", () => {
     expect(JSON.parse(localStorage.getItem("t3code:cache-expiry-banners:v1") ?? "{}").open).toEqual(
       [],
     );
+  });
+
+  it("closes a banner by itself once its cache has expired", async () => {
+    using _timers = fakeTimers({ now: NOW_MS });
+    localStorage.setItem(
+      "t3code:cache-expiry-banners:v1",
+      JSON.stringify({ open: [banner(1, 5 * 60_000), banner(2)], dismissed: [] }),
+    );
+    await using _screen = await render(<CacheExpiryBanners />);
+    expect(testState.open.size).toBe(3);
+
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1));
+
+    expect(testState.open.size).toBe(1);
+    const stored = JSON.parse(localStorage.getItem("t3code:cache-expiry-banners:v1") ?? "{}");
+    expect(stored.open.map((entry: { key: string }) => entry.key)).toEqual([banner(2).key]);
   });
 });
