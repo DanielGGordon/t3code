@@ -66,12 +66,51 @@ aborts (idle timeout, build failure) nothing is restarted and `--status` shows `
 2. `git fetch` the deploy checkout (`~/projects/meta/t3code-v2`) and hard checkout a
    **detached copy of `origin/main`** — the deploy dir becomes a plain snapshot of
    `origin/main`, no branches to reason about (it also drops the leftover `deploy` label).
-3. `pnpm install` + `pnpm --filter @t3tools/web build` (prod runs the server from source; the
-   root `pnpm build` would also build the Electron desktop app, which needs libsecret headers).
-4. If the build succeeds, fires a **detached** `systemctl --user restart t3code.service` as a
-   transient systemd unit (so the restart completes even though this session dies). That unit
-   waits for loopback health, **then re-starts the import timer**, and writes a health report
-   to `/tmp/t3-redeploy-status.log`.
+3. `pnpm install` + `pnpm --filter @t3tools/web build` (the root `pnpm build` would also build
+   the Electron desktop app, which needs libsecret headers), then, when the unit runs the
+   bundle (see below), packs the server into a fresh build dir (`scripts/server-bundle.ts build`).
+4. If the build succeeds, flips `.deploy-bundles/current` to the new build (bundle mode), then
+   fires a **detached** `systemctl --user restart t3code.service` as a transient systemd unit (so
+   the restart completes even though this session dies). That unit waits for loopback health,
+   prunes old builds (bundle mode, only once the new server answers), **then re-starts the
+   import timer**, and writes a health report to `/tmp/t3-redeploy-status.log`.
+
+## Bundle or source
+
+The service runs either the TypeScript source (`apps/server/src/bin.ts`, what the unit file
+itself says) or the bundled server build, through
+`~/projects/meta/t3code-v2/apps/server/.deploy-bundles/current/bin.mjs`. `--status` and the
+status log's `runs=` line say which. In bundle mode:
+
+- **Every deploy builds a new dir** `.deploy-bundles/<UTC stamp>-<sha>/` (server bundle, `client/`
+  copy of the web build, `BUILD` with the commit). It is built as `<name>.partial` and only gets
+  its final name after `bin.mjs --version` / `--help` and `client/index.html` check out, so a
+  failed build is never what the unit starts.
+- **The running server is untouched by the build.** Node resolves the `current` link to the real
+  build dir at startup, and the server lazily imports chunks and spawns `<its build>/bin.mjs`
+  from there, so builds are never modified once named; a deploy only adds a dir and flips the
+  link (a rename) right before the restart.
+- **`previous`** is the build `current` pointed at before; the new server's health check passing
+  prunes everything else. Each build is ~360 MB (web client included).
+- **Rollback:** `bash .../redeploy.sh --rollback` waits for idle like any deploy, swaps
+  `current` and `previous` (no fetch, no build) and restarts. Run it again to roll forward.
+  Rolling back across a migration has the caveats below.
+- **notice / nudge / token / import / session / freeze** still run the CLI from source in the
+  same checkout. They are short-lived, reach the server through its `server-runtime.json` and
+  HTTP, and the checkout's source is the same commit as the bundle.
+
+**The one-time switch** (owner-approved; it changes the installed unit):
+
+```bash
+bash "$(git rev-parse --show-toplevel)/.claude/skills/redeploy/redeploy.sh" --switch-to-bundle
+```
+
+It is a normal redeploy (idle gates, build, detached restart, even when `origin/main` is already
+serving) that also writes the drop-in `~/.config/systemd/user/t3code.service.d/90-run-bundle.conf`
+(the unit's own `ExecStart` with `src/bin.ts` replaced by `.deploy-bundles/current/bin.mjs`) and
+runs `systemctl --user daemon-reload` right before the restart. Undo with `--switch-to-source`:
+it removes the drop-in, reloads, and redeploys from source. Neither ever joins a pending deploy.
+Until the switch, every redeploy prints a note and deploys from source exactly as before.
 
 The timer is re-enabled on every path: by the detached unit after the restart (with its own
 EXIT trap), or by the script's EXIT/INT/TERM/HUP trap if it stops before handing off (fetch,
@@ -144,14 +183,16 @@ idle for 2 minutes, and check its output as it progresses. Then:
 
 - **If the script aborts before the restart** (e.g. build failure): report the error and do
   NOT restart anything. Nothing was deployed; the old server is still running untouched.
+- **If the new build does not answer** (`loopback-3773` not 200, `runs=` says so): offer
+  `redeploy.sh --rollback` (bundle mode) rather than restarting by hand.
 - **If it reaches "Redeploy launched"**: tell the user the connection will blip in a couple
   seconds, and that after reconnecting they can verify with:
   ```bash
   cat /tmp/t3-redeploy-status.log
   ```
   A healthy result shows `service-active=active`, `loopback-3773=200`, `public=200` (https://t3.gordonlabs.dev/),
-  `notice=published`, `served-commit` matching the target, and `import-timer=active` (when
-  `paused-by-redeploy=1`).
+  `notice=published`, `served-commit` matching the target, `runs=` naming the build (bundle
+  mode) or the source, and `import-timer=active` (when `paused-by-redeploy=1`).
 - **If the script aborts**, confirm the timer came back:
   `systemctl --user is-active t3-claude-import.timer` (start it by hand if the trap could not).
 

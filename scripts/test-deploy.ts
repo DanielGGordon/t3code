@@ -4,14 +4,23 @@
 //   node scripts/test-deploy.ts \
 //     --pr https://github.com/DanielGGordon/t3code/pull/123 \
 //     --note "short human description" \
-//     [--seed minimal|copy|empty]
+//     [--seed minimal|copy|empty] [--from-source]
 //
 // Branch + worktree path are read from git. Binds 127.0.0.1 only (never
 // --host 0.0.0.0); Caddy fronts the external HTTPS port. Never touches prod.
+// The slot runs the bundled server build, like prod (scripts/server-bundle.ts);
+// --from-source runs apps/server/src/bin.ts instead.
 
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 
+import {
+  activateBundle,
+  buildServerBundle,
+  pruneBundles,
+  releaseLink,
+  slotLinkName,
+} from "./server-bundle.ts";
 import {
   assertNotProd,
   buildPrCommentBody,
@@ -36,7 +45,7 @@ import {
   resolveSeedTemplate,
   runCapture,
   seedBaseDir,
-  serverBinFor,
+  slotServerEntry,
   spawnClaimHeartbeat,
   testUrlFor,
   unitForExternal,
@@ -176,7 +185,7 @@ function readMainPid(unit: string): number | null {
   return Number.isInteger(pid) && pid > 0 ? pid : null;
 }
 
-function startUnit(claim: Claim, seedMode: SeedMode): void {
+function startUnit(claim: Claim, seedMode: SeedMode, entry: string): void {
   const logPath = logPathFor(claim.externalPort);
   const args = [
     "--user",
@@ -205,7 +214,7 @@ function startUnit(claim: Claim, seedMode: SeedMode): void {
     "node@24",
     "--",
     "node",
-    serverBinFor(claim.worktreePath),
+    entry,
     "serve",
     "--port",
     String(claim.loopbackPort),
@@ -218,7 +227,9 @@ function startUnit(claim: Claim, seedMode: SeedMode): void {
   if (result.status !== 0) {
     throw new Error(`systemd-run failed to start ${claim.unit}: ${result.stderr.trim()}`);
   }
-  process.stdout.write(`[test-deploy] started ${claim.unit} (seed=${seedMode}); log ${logPath}\n`);
+  process.stdout.write(
+    `[test-deploy] started ${claim.unit} (seed=${seedMode}, runs ${entry}); log ${logPath}\n`,
+  );
 }
 
 interface Handoff {
@@ -307,8 +318,11 @@ function main(): void {
       // Post the mandatory test-deployment PR comment directly via `gh`.
       // Without it, test-deploy still prints a ready-to-run `gh pr comment …`.
       comment: { type: "boolean", default: false },
+      // Escape hatch: run apps/server/src/bin.ts instead of the bundled build.
+      "from-source": { type: "boolean", default: false },
     },
   });
+  const fromSource = values["from-source"] === true;
 
   const requestedSeed = parseSeed(values.seed);
   const seedExplicit = values.seed !== undefined;
@@ -383,11 +397,10 @@ function main(): void {
     // event loop, so a concurrent agent never sees this slot as stale mid-build.
     const stopHeartbeat = spawnClaimHeartbeat(externalPort);
 
-    // Build the web dist in the worktree (server serves apps/web/dist). Resolve
-    // vp's absolute worktree-local path rather than relying on PATH (see
-    // vpBinFor) — a bare "vp" ENOENTs unless the caller's shell happens to have
-    // this exact worktree's node_modules/.bin on PATH. The shim is executable
-    // with its own shebang, so it is run directly (not via `node`).
+    // Web dist, then (unless --from-source) the server bundle that copies it. vp is
+    // run by its worktree-local path (vpBinFor): a bare "vp" ENOENTs unless the
+    // caller's PATH happens to hold this worktree's node_modules/.bin.
+    let bundle: string | null = null;
     try {
       const build = runCapture(
         vpBinFor(worktreePath),
@@ -399,10 +412,20 @@ function main(): void {
       if (build.status !== 0) {
         throw new Error(`web build failed: ${build.stderr.trim() || build.stdout.trim()}`);
       }
+      process.stdout.write("[test-deploy] web build ok\n");
+      if (!fromSource) {
+        bundle = buildServerBundle(worktreePath, {
+          log: (line) => process.stdout.write(`${line}\n`),
+        });
+      }
     } finally {
       stopHeartbeat();
     }
-    process.stdout.write("[test-deploy] web build ok\n");
+    // The old instance (on a redeploy) keeps running from its own build dir, so
+    // flipping the slot's link before it is stopped is safe.
+    if (bundle !== null) {
+      activateBundle(worktreePath, bundle, slotLinkName(externalPort));
+    }
 
     // Redeploy of a branch already holding this slot: the transient unit name is
     // the same, so `systemd-run --unit=<name>` would collide with the running
@@ -429,7 +452,7 @@ function main(): void {
       );
     }
 
-    startUnit(initialClaim, seedMode);
+    startUnit(initialClaim, seedMode, slotServerEntry(worktreePath, externalPort, fromSource));
 
     if (!waitForServing(unit, initialClaim.loopbackPort, 30_000)) {
       throw new Error(
@@ -440,6 +463,19 @@ function main(): void {
     process.stdout.write(
       `[test-deploy] ${unit} active and listening on 127.0.0.1:${initialClaim.loopbackPort}\n`,
     );
+    // The previous instance is gone, so its build (and any other unlinked one) can go too.
+    try {
+      const removedBuilds = fromSource
+        ? releaseLink(worktreePath, slotLinkName(externalPort))
+        : pruneBundles(worktreePath);
+      for (const removed of removedBuilds) {
+        process.stdout.write(`[test-deploy] removed old server build ${removed}\n`);
+      }
+    } catch (error) {
+      process.stdout.write(
+        `[test-deploy] could not prune old server builds: ${(error as Error).message}\n`,
+      );
+    }
 
     const pid = readMainPid(unit);
     let claim = updateClaim(externalPort, { pid });
@@ -527,6 +563,11 @@ function main(): void {
       } else {
         process.stderr.write(`[test-deploy] releasing slot ${externalPort} (keeping base-dir)\n`);
         releaseClaim(externalPort);
+        try {
+          releaseLink(worktreePath, slotLinkName(externalPort));
+        } catch {
+          // Best effort: the next deploy or teardown in this worktree prunes it.
+        }
       }
     }
     process.exitCode = 1;

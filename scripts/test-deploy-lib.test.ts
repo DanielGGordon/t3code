@@ -43,6 +43,7 @@ import {
   releaseClaim,
   resolveSeedTemplate,
   seedBaseDir,
+  slotServerEntry,
   STARTUP_GRACE_MS,
   testSiteAddressFor,
   testUrlCandidates,
@@ -373,6 +374,16 @@ describe("curated seed template (deploy side)", () => {
   it("seedBaseDir curated throws when no template is present", () => {
     ensureRegistry();
     assert.throws(() => seedBaseDir(7445, "curated"), /no curated template/);
+  });
+});
+
+describe("slotServerEntry", () => {
+  it("runs the slot's bundled build through its link, or the source with --from-source", () => {
+    assert.equal(
+      slotServerEntry("/wt", 7446, false),
+      "/wt/apps/server/.deploy-bundles/slot-7446/bin.mjs",
+    );
+    assert.equal(slotServerEntry("/wt", 7446, true), "/wt/apps/server/src/bin.ts");
   });
 });
 

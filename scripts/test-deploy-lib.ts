@@ -36,6 +36,8 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { bundlesDirFor, slotLinkName } from "./server-bundle.ts";
+
 // ---------------------------------------------------------------------------
 // Pool constants
 // ---------------------------------------------------------------------------
@@ -1088,9 +1090,23 @@ export function purgeBaseDir(externalPort: number): void {
 
 export const MISE_BIN = "/home/dgordon/.local/bin/mise";
 
-/** Absolute path to the worktree's server entrypoint. */
+/** Absolute path to the worktree's server entrypoint (TypeScript source). */
 export function serverBinFor(worktreePath: string): string {
   return join(worktreePath, "apps", "server", "src", "bin.ts");
+}
+
+/**
+ * What a slot's unit runs: the slot's bundled build through its stable link (the same bundle
+ * path prod runs), or the source entry with `--from-source`.
+ */
+export function slotServerEntry(
+  worktreePath: string,
+  externalPort: number,
+  fromSource: boolean,
+): string {
+  return fromSource
+    ? serverBinFor(worktreePath)
+    : join(bundlesDirFor(worktreePath), slotLinkName(externalPort), "bin.mjs");
 }
 
 /**

@@ -18,6 +18,11 @@ echo "systemctl $*" >>"$ROOT/systemctl.log"
 args=("$@"); [ "\${args[0]}" = --user ] && args=("\${args[@]:1}")
 case "\${args[0]}" in
   cat) [ "\${args[1]}" = t3code.service ] ;;
+  # The loaded ExecStart: the bundle drop-in's when it exists, else the source entry.
+  show) dropin="$T3_UNIT_DROPIN_DIR/90-run-bundle.conf"
+    if [ -e "$dropin" ]; then argv=$(sed -n 's/^ExecStart=\\(..*\\)/\\1/p' "$dropin")
+    else argv="$ROOT/mise exec node@24 -- node $T3_DEPLOY_DIR/apps/server/src/bin.ts serve --port 3773"; fi
+    echo "{ path=$ROOT/mise ; argv[]=$argv ; ignore_errors=no ; start_time=[n/a] }" ;;
   is-active) unit="\${args[\${#args[@]}-1]}"
     [ "$unit" = t3code.service ] && { [[ " \${args[*]} " == *" --quiet "* ]] || echo active; exit 0; }
     [[ " \${args[*]} " == *" --quiet "* ]] || echo inactive; exit 3 ;;
@@ -53,6 +58,13 @@ exec /bin/sleep 0.05
 case "$*" in
   *deploy-idle-check.ts*) [ -e "$ROOT/busy" ] && { echo 'busy thread-a running "Fix the thing"'; echo 'busy thread-b pending "Other"'; exit 1; }; exit 0 ;;
   *bin.ts*nudge*) echo "$*" >>"$ROOT/nudge.log" ;;
+  # A build is a dir with bin.mjs + BUILD; every other server-bundle command is the real one.
+  *server-bundle.ts\\ build*)
+    n=$(( $(cat "$ROOT/bundle-builds" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$ROOT/bundle-builds"
+    d="$T3_DEPLOY_DIR/apps/server/.deploy-bundles/build-$n"; mkdir -p "$d"; : >"$d/bin.mjs"
+    printf 'commit=%s\\nbuilt-at=now\\n' "$(git -C "$T3_DEPLOY_DIR" rev-parse HEAD)" >"$d/BUILD"
+    echo "$d" ;;
+  *server-bundle.ts*) shift 4; exec "$NODE_BIN" "$@" ;;
 esac
 exit 0
 `,
@@ -124,6 +136,8 @@ function redeploy(caller: string, ...args: string[]) {
       T3_BASE_DIR: root,
       T3_IDLE_SECS: "0",
       T3_IDLE_POLL_SECS: "0.05",
+      T3_UNIT_DROPIN_DIR: NodePath.join(root, "t3code.service.d"),
+      NODE_BIN: process.execPath,
     },
   });
   let out = "";
@@ -247,4 +261,59 @@ it("--interrupt-running makes a deploy that is waiting for idle stop waiting", a
   expect(builds()).toBe(1);
   expect(nudgeLog()).toContain("thread-a thread-b");
   expect(NodeFS.existsSync(NodePath.join(stateDir, "interrupt"))).toBe(false);
+});
+
+const bundles = () => NodePath.join(deployDir, "apps/server/.deploy-bundles");
+const link = (name: string) => {
+  try {
+    return NodeFS.readlinkSync(NodePath.join(bundles(), name));
+  } catch {
+    return null;
+  }
+};
+const dropin = () => NodePath.join(root, "t3code.service.d", "90-run-bundle.conf");
+const statusLog = () => NodeFS.readFileSync(NodePath.join(root, "status.log"), "utf8");
+
+it("on a unit that still runs from source, deploys as before and says how to switch", async () => {
+  const result = await redeploy("caller-a").done;
+  expect(result.code).toBe(0);
+  expect(result.out).toContain("--switch-to-bundle");
+  expect(NodeFS.existsSync(bundles())).toBe(false);
+  expect(statusLog()).toContain("runs=source");
+});
+
+it("switches to the bundle, flips builds on each deploy, rolls back, and switches back", async () => {
+  const switched = await redeploy("caller-a", "--switch-to-bundle").done;
+  expect(switched.code).toBe(0);
+  expect(NodeFS.readFileSync(dropin(), "utf8")).toContain(
+    `ExecStart=${root}/mise exec node@24 -- node ${deployDir}/apps/server/.deploy-bundles/current/bin.mjs serve --port 3773`,
+  );
+  expect(NodeFS.readFileSync(NodePath.join(root, "systemctl.log"), "utf8")).toContain(
+    "daemon-reload",
+  );
+  expect(link("current")).toBe("build-1");
+  expect(statusLog()).toContain("runs=bundle build-1");
+
+  // Now in bundle mode: a deploy builds a fresh dir, keeps the one it replaced as previous.
+  expect((await redeploy("caller-a", "--force").done).code).toBe(0);
+  expect([link("current"), link("previous")]).toEqual(["build-2", "build-1"]);
+  expect((await redeploy("caller-a", "--force").done).code).toBe(0);
+  expect([link("current"), link("previous")]).toEqual(["build-3", "build-2"]);
+  expect(NodeFS.existsSync(NodePath.join(bundles(), "build-1"))).toBe(false);
+
+  const rolledBack = await redeploy("caller-a", "--rollback").done;
+  expect(rolledBack.code).toBe(0);
+  expect([link("current"), link("previous")]).toEqual(["build-2", "build-3"]);
+  expect(NodeFS.readFileSync(NodePath.join(root, "bundle-builds"), "utf8").trim()).toBe("3");
+
+  const back = await redeploy("caller-a", "--switch-to-source").done;
+  expect(back.code).toBe(0);
+  expect(NodeFS.existsSync(dropin())).toBe(false);
+  expect(statusLog()).toContain("runs=source");
+});
+
+it("refuses --rollback while the unit runs from source", async () => {
+  const result = await redeploy("caller-a", "--rollback").done;
+  expect(result.code).toBe(2);
+  expect(result.out).toContain("needs the bundle");
 });
