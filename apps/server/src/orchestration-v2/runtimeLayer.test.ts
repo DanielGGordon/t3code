@@ -13077,7 +13077,11 @@ it.layer(layerTest.pipe(Layer.provideMerge(layerDiskSpaceHoldTest)))(
         worktreePath: process.cwd(),
       });
     });
-    const send = Effect.fn("test.sendDiskHoldMessage")(function* (threadId: ThreadId, id: string) {
+    const send = Effect.fn("test.sendDiskHoldMessage")(function* (
+      threadId: ThreadId,
+      id: string,
+      dispatchMode: "start_immediately" | "queue_after_active" = "start_immediately",
+    ) {
       return yield* (yield* Orchestrator.OrchestratorV2).dispatch({
         type: "message.dispatch",
         createdBy: "user",
@@ -13087,7 +13091,7 @@ it.layer(layerTest.pipe(Layer.provideMerge(layerDiskSpaceHoldTest)))(
         messageId: MessageId.make(`${threadId}:${id}`),
         text: id,
         attachments: [],
-        dispatchMode: { type: "start_immediately" },
+        dispatchMode: { type: dispatchMode },
       });
     });
     const runStatuses = Effect.fn("test.diskHoldRunStatuses")(function* (threadId: ThreadId) {
@@ -13146,7 +13150,8 @@ it.layer(layerTest.pipe(Layer.provideMerge(layerDiskSpaceHoldTest)))(
         const threadId = ThreadId.make("disk-hold-override");
         yield* createThread(threadId);
         yield* setDiskFree(5 * GB);
-        yield* send(threadId, "first");
+        // A queued send to an idle thread (as nudges and t3_thread_send queue are) waits too.
+        yield* send(threadId, "first", "queue_after_active");
         assert.deepEqual(yield* runStatuses(threadId), [["queued", true]]);
 
         yield* orchestrator.dispatch({

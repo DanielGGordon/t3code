@@ -9114,7 +9114,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // workspace is ready (dispatchPreparedRunRelease). A cache keep-alive ping is too small to hold.
     const diskHold =
       queueBehindRun === undefined &&
-      dispatchMode.type === "start_immediately" &&
+      (dispatchMode.type === "start_immediately" || dispatchMode.type === "queue_after_active") &&
       pendingMergeBackTransfers.length === 0 &&
       command.cacheKeepAliveOfRunId === undefined &&
       diskHoldApplies(command, incomingMessage)
