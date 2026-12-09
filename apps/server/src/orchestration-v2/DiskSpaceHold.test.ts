@@ -41,44 +41,65 @@ describe("nextDiskHold", () => {
   });
 });
 
-it.effect("the worker re-checks every minute and releases queues only once space returns", () =>
+const hostWithFree = (free: Ref.Ref<number>, reads?: Queue.Queue<number>) =>
+  Layer.mock(HostResources.HostResources)({
+    read: Ref.get(free).pipe(
+      Effect.tap((bytes) => (reads === undefined ? Effect.void : Queue.offer(reads, bytes))),
+      Effect.map((diskFreeBytes) => ({ diskFreeBytes }) as never),
+    ),
+  });
+
+it.effect("a restart with runs still held waits for the resume threshold", () =>
+  Effect.gen(function* () {
+    const free = yield* Ref.make(17 * GB);
+    const current = (heldAtStart: boolean) =>
+      Effect.gen(function* () {
+        const hold = yield* DiskSpaceHold.make(thresholds, Effect.succeed(heldAtStart));
+        return yield* hold.current;
+      }).pipe(Effect.provide(hostWithFree(free)));
+    assert.isNull(yield* current(false));
+    assert.equal((yield* current(true))?.availableBytes, 17 * GB);
+    yield* Ref.set(free, 20 * GB);
+    assert.isNull(yield* current(true));
+  }),
+);
+
+it.effect("the worker re-checks every minute and syncs held queues after each check", () =>
   Effect.gen(function* () {
     const free = yield* Ref.make(10 * GB);
-    const releases = yield* Queue.unbounded<number>();
+    const syncs = yield* Queue.unbounded<number | null>();
     const reads = yield* Queue.unbounded<number>();
-    const layer = DiskSpaceHoldWorker.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.effect(DiskSpaceHold.DiskSpaceHold, DiskSpaceHold.make(thresholds)).pipe(
-            Layer.provide(
-              Layer.mock(HostResources.HostResources)({
-                read: Ref.get(free).pipe(
-                  Effect.tap((bytes) => Queue.offer(reads, bytes)),
-                  Effect.map((diskFreeBytes) => ({ diskFreeBytes }) as never),
-                ),
-              }),
-            ),
+    const holdLayer = Layer.effect(
+      DiskSpaceHold.DiskSpaceHold,
+      DiskSpaceHold.make(thresholds),
+    ).pipe(Layer.provide(hostWithFree(free, reads)));
+    const orchestratorLayer = Layer.unwrap(
+      Effect.gen(function* () {
+        const hold = yield* DiskSpaceHold.DiskSpaceHold;
+        return Layer.mock(Orchestrator.OrchestratorV2)({
+          syncDiskHeldRuns: hold.current.pipe(
+            Effect.flatMap((current) => Queue.offer(syncs, current?.availableBytes ?? null)),
+            Effect.as(0),
           ),
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            releaseDiskHeldRuns: Ref.get(free).pipe(
-              Effect.flatMap((bytes) => Queue.offer(releases, bytes)),
-              Effect.as(0),
-            ),
-          }),
-        ),
-      ),
+        });
+      }),
+    );
+    const layer = DiskSpaceHoldWorker.layer.pipe(
+      Layer.provide(orchestratorLayer),
+      Layer.provide(holdLayer),
     );
     yield* Effect.gen(function* () {
-      // Startup's reading, then the worker's first check: both low, so nothing is released.
+      // Startup's reading, then the worker's first check: both low, so the sync sees the hold.
       assert.equal(yield* Queue.take(reads), 10 * GB);
       assert.equal(yield* Queue.take(reads), 10 * GB);
+      assert.equal(yield* Queue.take(syncs), 10 * GB);
       yield* Ref.set(free, 18 * GB);
       yield* TestClock.adjust("1 minute");
-      assert.equal(yield* Queue.take(reads), 18 * GB);
+      assert.equal(yield* Queue.take(syncs), 18 * GB);
       yield* Ref.set(free, 25 * GB);
       yield* TestClock.adjust("1 minute");
-      // The first release comes from the check that reached the resume threshold.
-      assert.equal(yield* Queue.take(releases), 25 * GB);
+      // The check that reached the resume threshold clears the hold before the sync.
+      assert.isNull(yield* Queue.take(syncs));
     }).pipe(Effect.provide(layer));
   }),
 );

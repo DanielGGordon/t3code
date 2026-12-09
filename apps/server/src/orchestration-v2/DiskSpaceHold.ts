@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 
 const GB = 1_000_000_000;
 
@@ -60,9 +61,17 @@ const thresholdsFromEnv = Effect.gen(function* () {
   } satisfies DiskHoldThresholds;
 }).pipe(Effect.orDie);
 
-export const make = Effect.fn("DiskSpaceHold.make")(function* (thresholds: DiskHoldThresholds) {
+export const make = Effect.fn("DiskSpaceHold.make")(function* (
+  thresholds: DiskHoldThresholds,
+  /** Runs still held for disk space from before a restart: the first check needs the resume threshold. */
+  heldAtStart: Effect.Effect<boolean> = Effect.succeed(false),
+) {
   const hostResources = yield* HostResources.HostResources;
-  const state = yield* Ref.make<OrchestrationV2QueueHoldReason | null>(null);
+  const state = yield* Ref.make<OrchestrationV2QueueHoldReason | null>(
+    thresholds.holdBelowBytes > 0 && (yield* heldAtStart)
+      ? nextDiskHold(null, 0, thresholds)
+      : null,
+  );
   const check = Effect.gen(function* () {
     if (thresholds.holdBelowBytes <= 0) return null;
     const { diskFreeBytes } = yield* hostResources.read;
@@ -86,5 +95,16 @@ export const make = Effect.fn("DiskSpaceHold.make")(function* (thresholds: DiskH
 
 export const layer = Layer.effect(
   DiskSpaceHold,
-  thresholdsFromEnv.pipe(Effect.flatMap((thresholds) => make(thresholds))),
+  Effect.gen(function* () {
+    const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const heldAtStart = projectionStore.getRecoveryThreadIds("disk-held-runs").pipe(
+      Effect.map((threadIds) => threadIds.length > 0),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not read runs held for disk space", { cause }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+    return yield* make(yield* thresholdsFromEnv, heldAtStart);
+  }),
 );

@@ -475,8 +475,11 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
-  /** Releases queues held for disk space, unless disk space is still low, and starts them. */
-  readonly releaseDiskHeldRuns: Effect.Effect<number, OrchestratorV2Error>;
+  /**
+   * Starts the queues held for disk space once it has returned, or else brings their free-space
+   * figure up to date. Returns how many threads it released.
+   */
+  readonly syncDiskHeldRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -1212,14 +1215,32 @@ function worktreeSetupPending(
   );
 }
 
+/** Unheld buffered wakes: they prompt nothing, only replay output the CLI already produced. */
+function unheldBufferedWakes(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+) {
+  return queuedRunsInDeliveryOrder(projection).filter((run) => {
+    const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+    return (
+      run.queueHeld !== true && message !== undefined && isBufferedProviderNotification(message)
+    );
+  });
+}
+
 // Low disk holds every queued run not already held, so none starts behind the one it stopped.
 function diskHoldEvents(
   runs: ReadonlyArray<OrchestrationV2Run>,
   hold: OrchestrationV2QueueHoldReason,
   now: DateTime.Utc,
+  exempt: ReadonlyArray<OrchestrationV2Run> = [],
 ) {
   return runs
-    .filter((run) => run.status === "queued" && run.queueHeld !== true)
+    .filter(
+      (run) =>
+        run.status === "queued" &&
+        run.queueHeld !== true &&
+        !exempt.some((candidate) => candidate.id === run.id),
+    )
     .map((run) => ({
       type: "run.updated" as const,
       threadId: run.threadId,
@@ -1246,6 +1267,18 @@ function diskHoldApplies(
   return (
     run.restartContinuationOfRunId === undefined &&
     (message === undefined || !isBufferedProviderNotification(message))
+  );
+}
+
+function diskHoldReasonIsStale(
+  reason: OrchestrationV2QueueHoldReason | undefined,
+  hold: OrchestrationV2QueueHoldReason,
+): boolean {
+  return (
+    reason === undefined ||
+    reason.holdBelowBytes !== hold.holdBelowBytes ||
+    reason.resumeAtBytes !== hold.resumeAtBytes ||
+    Math.abs(reason.availableBytes - hold.availableBytes) >= 1_000_000_000
   );
 }
 
@@ -1323,6 +1356,8 @@ function usageLimitHoldsQueue(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems" | "providerSessions">,
   providerInstanceId: ModelSelection["instanceId"],
   now?: DateTime.Utc,
+  // A continuation of the limited run is how it resumes; low disk may have queued it.
+  queuedRun?: Pick<OrchestrationV2Run, "usageLimitContinuationOfRunId">,
 ): boolean {
   let latestSession: OrchestrationV2ThreadProjection["providerSessions"][number] | undefined;
   for (const session of projection.providerSessions) {
@@ -1339,7 +1374,7 @@ function usageLimitHoldsQueue(
     projection.turnItems,
     latestSession?.lastError ?? null,
   );
-  if (limited === null) return false;
+  if (limited === null || queuedRun?.usageLimitContinuationOfRunId === limited.id) return false;
   if (latestExecutedRun(projection.runs)?.id === limited.id) return true;
   if (now === undefined) return false;
   const resetAt = latestRootProviderFailure(limited, projection.turnItems)?.resetAt;
@@ -2926,6 +2961,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           projection,
           queuedRun.providerInstanceId,
           options?.userStarted === true ? undefined : yield* DateTime.now,
+          queuedRun,
         )
       ) {
         return;
@@ -2962,20 +2998,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failureClass !== "validation_error" &&
         failedRun?.providerInstanceId === queuedRun.providerInstanceId;
       if (worktreeMissing || instanceDisabled || providerFailed) {
-        // A buffered wake prompts nothing: it replays output the CLI already produced.
-        const wakes =
-          worktreeMissing || instanceDisabled
-            ? []
-            : queuedRunsInDeliveryOrder(projection).filter((run) => {
-                const message = projection.messages.find(
-                  (candidate) => candidate.id === run.userMessageId,
-                );
-                return (
-                  run.queueHeld !== true &&
-                  message !== undefined &&
-                  isBufferedProviderNotification(message)
-                );
-              });
+        const wakes = worktreeMissing || instanceDisabled ? [] : unheldBufferedWakes(projection);
         const now = yield* DateTime.now;
         yield* writeSystemEvents(
           projection.runs
@@ -2994,8 +3017,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (options?.userStarted !== true && diskHoldApplies(queuedRun, queuedMessage)) {
         const diskHold = yield* diskSpaceHold.current;
         if (diskHold !== null) {
-          yield* writeSystemEvents(diskHoldEvents(projection.runs, diskHold, yield* DateTime.now));
-          return;
+          // As for a provider failure, wakes stay unheld and a second pass starts the first one.
+          const wakes = unheldBufferedWakes(projection);
+          yield* writeSystemEvents(
+            diskHoldEvents(projection.runs, diskHold, yield* DateTime.now, wakes),
+          );
+          return wakes.length > 0;
         }
       }
       // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
@@ -4116,8 +4143,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ),
   );
 
-  const releaseDiskHeldRuns = Effect.gen(function* () {
-    if ((yield* diskSpaceHold.current) !== null) return 0;
+  const syncDiskHeldRuns = Effect.gen(function* () {
+    const hold = yield* diskSpaceHold.current;
     const threadIds = yield* projectionStore.getRecoveryThreadIds("disk-held-runs");
     let released = 0;
     for (const threadId of threadIds) {
@@ -4128,25 +4155,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId,
           Effect.gen(function* () {
             const held = (yield* projectionStore.getHeldQueuedRuns(threadId)).filter(isDiskHeld);
-            if (held.length === 0) return false;
+            // While space is still low, only a reason a GB or more out of date is rewritten.
+            const changed =
+              hold === null
+                ? held
+                : held.filter((run) => diskHoldReasonIsStale(run.queueHoldReason, hold));
+            if (changed.length === 0) return false;
             const now = yield* DateTime.now;
             yield* writeSystemEvents(
-              held.map((run) => ({
+              changed.map((run) => ({
                 type: "run.updated" as const,
                 threadId,
                 runId: run.id,
                 providerInstanceId: run.providerInstanceId,
                 occurredAt: now,
-                payload: withQueueHold(run, false),
+                payload: hold === null ? withQueueHold(run, false) : withQueueHold(run, true, hold),
               })),
             );
+            if (hold !== null) return false;
             yield* startNextQueuedRun(threadId);
             return true;
           }),
         );
       }).pipe(
         Effect.catch((cause) =>
-          Effect.logWarning("Failed to release a queue held for disk space", {
+          Effect.logWarning("Failed to update a queue held for disk space", {
             threadId,
             cause,
           }).pipe(Effect.as(false)),
@@ -4156,7 +4189,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     return released;
   }).pipe(
-    Effect.withSpan("Orchestrator.releaseDiskHeldRuns"),
+    Effect.withSpan("Orchestrator.syncDiskHeldRuns"),
     Effect.mapError(
       (cause) =>
         new OrchestratorDispatchError({
@@ -9112,13 +9145,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const incomingMessage = { ...command, delegatedCompletion };
     // Low disk queues a start on an idle thread, held until space returns; a launch waits once its
     // workspace is ready (dispatchPreparedRunRelease). A cache keep-alive ping is too small to hold.
-    const diskHold =
+    // Only a start at once applies a fork's or merge's context, hands a reset thread its history,
+    // or continues a usage-limited thread (the queue waits behind a limit), so those go.
+    const currentDiskHold =
       queueBehindRun === undefined &&
       (dispatchMode.type === "start_immediately" || dispatchMode.type === "queue_after_active") &&
-      pendingMergeBackTransfers.length === 0 &&
       command.cacheKeepAliveOfRunId === undefined &&
       diskHoldApplies(command, incomingMessage)
         ? yield* diskSpaceHold.current
+        : null;
+    const diskHold =
+      currentDiskHold !== null &&
+      pendingMergeBackTransfers.length === 0 &&
+      pendingForkTransferForThread(projection) === undefined &&
+      !isDetachedFromProviderThread(projection) &&
+      (command.usageLimitContinuationOfRunId !== undefined ||
+        !usageLimitHoldsQueue(projection, modelSelection.instanceId))
+        ? currentDiskHold
         : null;
     const shouldQueue = (queueBehindRun !== undefined || diskHold !== null) && startsOrQueuesRun;
     // An explicit pick queued ahead reaches the thread only when its run starts. A goal or
@@ -18094,7 +18137,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               turnItemRunId: latest.id,
             },
           );
-          if (usageLimitHoldsQueue({ ...failure, runs }, nextInstanceId)) {
+          if (usageLimitHoldsQueue({ ...failure, runs }, nextInstanceId, undefined, nextRun)) {
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
@@ -19319,7 +19362,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
-    releaseDiskHeldRuns,
+    syncDiskHeldRuns,
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,

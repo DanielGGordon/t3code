@@ -490,7 +490,7 @@ export const layerProduction = Layer.mergeAll(
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
   // One instance: the worker records what the orchestrator's decisions read.
-  Layer.provide(DiskSpaceHold.layer),
+  Layer.provide(DiskSpaceHold.layer.pipe(Layer.provide(ProjectionStore.layer))),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
