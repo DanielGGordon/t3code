@@ -806,14 +806,13 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread, ProjectionStoreV2Error>;
   /**
-   * Fork: idle threads with keep-alive on and not out of work, plus subagent
-   * threads with a live cache. A cheap pre-filter; the caller judges each
-   * with `cacheKeepAliveState` and the parent's shell.
+   * Fork: idle threads with keep-alive on, not out of work and with a cache live
+   * at `now`, plus subagent threads with a live cache. A cheap pre-filter; the
+   * caller judges each with `cacheKeepAliveState` and the parent's shell.
    */
-  readonly getCacheKeepAliveCandidates: () => Effect.Effect<
-    ReadonlyArray<ThreadId>,
-    ProjectionStoreV2Error
-  >;
+  readonly getCacheKeepAliveCandidates: (
+    now: DateTime.Utc,
+  ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
   /** Like getThread, but a missing thread is null, so an expected miss is not an error span. */
   readonly findThread: (
     threadId: ThreadId,
@@ -6111,9 +6110,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     );
 
     const getCacheKeepAliveCandidates = Effect.fn("ProjectionStore.getCacheKeepAliveCandidates")(
-      function* () {
+      function* (now: DateTime.Utc) {
         const cutoff = DateTime.formatIso(
-          DateTime.subtract(yield* DateTime.now, { milliseconds: PROMPT_CACHE_TTL_MS }),
+          DateTime.subtract(now, { milliseconds: PROMPT_CACHE_TTL_MS }),
         );
         const rows = yield* sql<{ readonly thread_id: string }>`
           SELECT t.thread_id
@@ -6128,6 +6127,46 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 AND (
                   json_extract(t.payload_json, '$.cacheKeepAlive.pausedAt') IS NULL
                   OR json_extract(t.payload_json, '$.cacheKeepAlive.mode') = 'warm-then-compact'
+                )
+                -- Every action needs the cache of latestExecutedRun still live, dated as
+                -- cacheKeepAliveAnchorMs dates it: root provider items, else completion.
+                AND EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_runs kr
+                  WHERE kr.run_id = (
+                    SELECT lr.run_id
+                    FROM orchestration_v2_projection_runs lr
+                    WHERE lr.thread_id = t.thread_id
+                      AND lr.status <> 'queued'
+                      AND NOT (
+                        lr.status = 'cancelled'
+                        AND json_extract(lr.payload_json, '$.startedAt') IS NULL
+                      )
+                    ORDER BY lr.completed_at IS NULL DESC, lr.completed_at DESC,
+                      lr.ordinal DESC, lr.run_id DESC
+                    LIMIT 1
+                  )
+                    AND kr.status IN ('completed', 'interrupted')
+                    AND (
+                      kr.completed_at >= ${cutoff}
+                      OR EXISTS (
+                        SELECT 1 FROM orchestration_v2_projection_turn_items ki
+                        WHERE ki.node_id = json_extract(kr.payload_json, '$.rootNodeId')
+                          AND ki.run_id = kr.run_id
+                          AND ki.type IN ${sql.in(CACHE_KEEP_ALIVE_PROVIDER_ITEM_TYPES)}
+                          AND json_extract(ki.payload_json, '$.startedAt') >= ${cutoff}
+                      )
+                      -- The node index must not look up NULL: it would visit every node-less item.
+                      OR (
+                        json_extract(kr.payload_json, '$.rootNodeId') IS NULL
+                        AND EXISTS (
+                          SELECT 1 FROM orchestration_v2_projection_turn_items ki
+                          WHERE ki.run_id = kr.run_id
+                            AND ki.node_id IS NULL
+                            AND ki.type IN ${sql.in(CACHE_KEEP_ALIVE_PROVIDER_ITEM_TYPES)}
+                            AND json_extract(ki.payload_json, '$.startedAt') >= ${cutoff}
+                        )
+                      )
+                    )
                 )
               )
               -- A subagent thread T3 can message may follow its parent. Whether it does

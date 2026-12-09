@@ -95,7 +95,7 @@ const makeSweep = Effect.gen(function* () {
     if (nowMs < (yield* Ref.get(nextSweepAtMs))) return;
     yield* Ref.set(nextSweepAtMs, nowMs + SWEEP_INTERVAL_MS);
     const { cacheKeepAliveMaxPings } = yield* serverSettings.getSettings;
-    const threadIds = yield* projections.getCacheKeepAliveCandidates();
+    const threadIds = yield* projections.getCacheKeepAliveCandidates(now);
     yield* Ref.update(pings, (current) => {
       const live = new Set(threadIds);
       return new Map([...current].filter(([threadId]) => live.has(threadId)));
