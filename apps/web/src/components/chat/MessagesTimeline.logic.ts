@@ -1737,6 +1737,7 @@ interface KeepAlivePingFold {
   readonly id: string;
   readonly anchorEntryId: string;
   readonly lastEntryId: string;
+  readonly lastPingEntryId: string;
   readonly hiddenEntryIds: ReadonlyArray<string>;
   readonly count: number;
 }
@@ -1752,11 +1753,18 @@ function deriveKeepAlivePingFolds(
   keepVisibleRunIds: ReadonlySet<RunId>,
 ): Map<string, KeepAlivePingFold> {
   const folds = new Map<string, KeepAlivePingFold>();
-  const open: { entryIds: string[]; count: number; id: string; runId: RunId | null } = {
+  const open: {
+    entryIds: string[];
+    count: number;
+    id: string;
+    runId: RunId | null;
+    lastPingEntryId: string;
+  } = {
     entryIds: [],
     count: 0,
     id: "",
     runId: null,
+    lastPingEntryId: "",
   };
   const close = () => {
     if (open.count > 0) {
@@ -1764,6 +1772,7 @@ function deriveKeepAlivePingFolds(
         id: open.id,
         anchorEntryId: open.entryIds[0]!,
         lastEntryId: open.entryIds.at(-1)!,
+        lastPingEntryId: open.lastPingEntryId,
         hiddenEntryIds: open.entryIds,
         count: open.count,
       });
@@ -1786,6 +1795,7 @@ function deriveKeepAlivePingFolds(
       if (open.count === 0) open.id = `keep-alive-fold:${runId}`;
       open.count += 1;
       open.runId = runId;
+      open.lastPingEntryId = entry.id;
       open.entryIds.push(entry.id);
       continue;
     }
@@ -2212,7 +2222,9 @@ export function deriveMessagesTimelineRows(
       nextRows.push({
         kind: "keep-alive-fold",
         id: keepAliveFold.id,
-        createdAt: timelineEntry.createdAt,
+        createdAt:
+          timelineEntryById.get(keepAliveFold.lastPingEntryId)?.createdAt ??
+          timelineEntry.createdAt,
         historyEndOrdinal: timelineEntryHistoryOrdinal(
           expanded ? timelineEntry : timelineEntryById.get(keepAliveFold.lastEntryId),
         ),

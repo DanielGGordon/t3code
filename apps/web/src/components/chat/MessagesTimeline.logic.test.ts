@@ -89,6 +89,7 @@ describe("keep-alive ping fold", () => {
       kind: "keep-alive-fold",
       label: "Kept the prompt cache warm · 3 pings",
       expanded: false,
+      createdAt: "2026-01-01T03:00:00Z",
     });
     const expanded = rowsFor(entries, new Set(["keep-alive-fold:ping-run-1"]));
     expect(expanded.map((row) => row.id)).toEqual([
