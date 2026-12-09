@@ -967,6 +967,19 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+/**
+ * Why the server holds a queued run, when it holds it for a condition it re-checks itself.
+ * Disk: new runs wait while free space on T3's state volume is below `holdBelowBytes`, and start
+ * once it reaches `resumeAtBytes`.
+ */
+export const OrchestrationV2QueueHoldReason = Schema.Struct({
+  type: Schema.Literal("disk_space"),
+  availableBytes: NonNegativeInt,
+  holdBelowBytes: NonNegativeInt,
+  resumeAtBytes: NonNegativeInt,
+});
+export type OrchestrationV2QueueHoldReason = typeof OrchestrationV2QueueHoldReason.Type;
+
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -980,6 +993,8 @@ export const OrchestrationV2Run = Schema.Struct({
   status: OrchestrationV2RunStatus,
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   queueHeld: Schema.optional(Schema.Boolean),
+  /** Only while `queueHeld`; absent for holds that wait for a person. */
+  queueHoldReason: Schema.optional(OrchestrationV2QueueHoldReason),
   /** The sender asked for a separate turn; it is not an ordering barrier for a later auto send. */
   explicitQueue: Schema.optional(Schema.Literal(true)),
   steerWhenReadyRunId: Schema.optional(RunId),

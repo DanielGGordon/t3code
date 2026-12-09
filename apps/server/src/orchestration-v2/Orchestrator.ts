@@ -59,6 +59,7 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2ModelSwitch,
+  type OrchestrationV2QueueHoldReason,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadShell,
@@ -221,7 +222,13 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { providerThreadHasImportedNativeHistory } from "./ProviderTurnStartService.ts";
-import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import * as DiskSpaceHold from "./DiskSpaceHold.ts";
+import {
+  isAutomaticCompletionRun,
+  isDiskHeld,
+  queuedRunsInDeliveryOrder,
+  withQueueHold,
+} from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
@@ -468,6 +475,8 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  /** Releases queues held for disk space, unless disk space is still low, and starts them. */
+  readonly releaseDiskHeldRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -1203,6 +1212,43 @@ function worktreeSetupPending(
   );
 }
 
+// Low disk holds every queued run not already held, so none starts behind the one it stopped.
+function diskHoldEvents(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  hold: OrchestrationV2QueueHoldReason,
+  now: DateTime.Utc,
+) {
+  return runs
+    .filter((run) => run.status === "queued" && run.queueHeld !== true)
+    .map((run) => ({
+      type: "run.updated" as const,
+      threadId: run.threadId,
+      runId: run.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: withQueueHold(run, true, hold),
+    }));
+}
+
+/**
+ * Low disk holds a new start. A person's own start, a restart continuation and a buffered wake
+ * (output the running CLI already produced) belong to work already under way, so they go.
+ */
+function diskHoldApplies(
+  run: Pick<OrchestrationV2Run, "restartContinuationOfRunId">,
+  message:
+    | Pick<
+        OrchestrationV2ConversationMessage,
+        "createdBy" | "creationSource" | "notification" | "delegatedCompletion"
+      >
+    | undefined,
+): boolean {
+  return (
+    run.restartContinuationOfRunId === undefined &&
+    (message === undefined || !isBufferedProviderNotification(message))
+  );
+}
+
 function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
 ): OrchestrationV2Run | undefined {
@@ -1919,6 +1965,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const diskSpaceHold = yield* DiskSpaceHold.DiskSpaceHold;
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
@@ -2939,10 +2986,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runId: run.id,
               providerInstanceId: run.providerInstanceId,
               occurredAt: now,
-              payload: { ...run, queueHeld: true },
+              payload: withQueueHold(run, true),
             })),
         );
         return wakes.length > 0;
+      }
+      if (options?.userStarted !== true && diskHoldApplies(queuedRun, queuedMessage)) {
+        const diskHold = yield* diskSpaceHold.current;
+        if (diskHold !== null) {
+          yield* writeSystemEvents(diskHoldEvents(projection.runs, diskHold, yield* DateTime.now));
+          return;
+        }
       }
       // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
       // Started runs have prompts; cancelled queued messages do not.
@@ -3151,7 +3205,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runId: run.id,
               providerInstanceId: run.providerInstanceId,
               occurredAt: now,
-              payload: { ...run, queueHeld: true },
+              payload: withQueueHold(run, true),
             })),
         );
         return;
@@ -3824,7 +3878,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, queueHeld: false },
+        payload: withQueueHold(run, false),
       })),
     );
   });
@@ -4057,6 +4111,57 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         new OrchestratorDispatchError({
           commandId: CommandId.make("command:system:resume-queued-runs"),
           commandType: "message.dispatch",
+          cause,
+        }),
+    ),
+  );
+
+  const releaseDiskHeldRuns = Effect.gen(function* () {
+    if ((yield* diskSpaceHold.current) !== null) return 0;
+    const threadIds = yield* projectionStore.getRecoveryThreadIds("disk-held-runs");
+    let released = 0;
+    for (const threadId of threadIds) {
+      const releasedThread = yield* Effect.gen(function* () {
+        // An archived thread keeps its hold; the next check after it is restored releases it.
+        if ((yield* projectionStore.getThreadShell(threadId))?.archivedAt != null) return false;
+        return yield* threadDispatch.withLock(
+          threadId,
+          Effect.gen(function* () {
+            const held = (yield* projectionStore.getHeldQueuedRuns(threadId)).filter(isDiskHeld);
+            if (held.length === 0) return false;
+            const now = yield* DateTime.now;
+            yield* writeSystemEvents(
+              held.map((run) => ({
+                type: "run.updated" as const,
+                threadId,
+                runId: run.id,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt: now,
+                payload: withQueueHold(run, false),
+              })),
+            );
+            yield* startNextQueuedRun(threadId);
+            return true;
+          }),
+        );
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Failed to release a queue held for disk space", {
+            threadId,
+            cause,
+          }).pipe(Effect.as(false)),
+        ),
+      );
+      if (releasedThread) released += 1;
+    }
+    return released;
+  }).pipe(
+    Effect.withSpan("Orchestrator.releaseDiskHeldRuns"),
+    Effect.mapError(
+      (cause) =>
+        new OrchestratorDispatchError({
+          commandId: CommandId.make("command:system:release-disk-held-runs"),
+          commandType: "queue.resume",
           cause,
         }),
     ),
@@ -9004,11 +9109,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchMode.type === "defer_start" ||
       dispatchMode.type === "start_immediately" ||
       dispatchMode.type === "queue_after_active";
-    const shouldQueue = queueBehindRun !== undefined && startsOrQueuesRun;
+    const incomingMessage = { ...command, delegatedCompletion };
+    // Low disk queues a start on an idle thread, held until space returns; a launch waits once its
+    // workspace is ready (dispatchPreparedRunRelease). A cache keep-alive ping is too small to hold.
+    const diskHold =
+      queueBehindRun === undefined &&
+      dispatchMode.type === "start_immediately" &&
+      pendingMergeBackTransfers.length === 0 &&
+      command.cacheKeepAliveOfRunId === undefined &&
+      diskHoldApplies(command, incomingMessage)
+        ? yield* diskSpaceHold.current
+        : null;
+    const shouldQueue = (queueBehindRun !== undefined || diskHold !== null) && startsOrQueuesRun;
     // An explicit pick queued ahead reaches the thread only when its run starts. A goal or
     // restart command that stops the active run goes first, so nothing queued applies before it.
     // Buffered provider wakes drain output their own provider already produced.
-    const incomingMessage = { ...command, delegatedCompletion };
     // A message that names no model runs on the thread's pick when it starts, not a copy from now.
     const followsThreadSelection =
       command.modelSelection === undefined &&
@@ -9052,7 +9167,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: held.id,
         providerInstanceId: held.providerInstanceId,
         occurredAt: releasedAt,
-        payload: { ...held, queueHeld: false },
+        // Low disk keeps them waiting, for space now rather than for this person.
+        payload:
+          diskHold === null ? withQueueHold(held, false) : withQueueHold(held, true, diskHold),
       });
     }
     if (shouldQueue) {
@@ -9063,12 +9180,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} has a pending merge-back transfer; queued merge-back consumption is not implemented yet.`,
         });
       }
+      // A disk hold on an idle thread has no run to queue behind, and a new thread no provider thread.
       const queueProviderThread =
         activeProviderThread ??
-        projection.providerThreads.find(
-          (candidate) => candidate.id === queueBehindRun.providerThreadId,
-        );
-      if (queueProviderThread === undefined) {
+        (queueBehindRun === undefined
+          ? undefined
+          : projection.providerThreads.find(
+              (candidate) => candidate.id === queueBehindRun.providerThreadId,
+            ));
+      if (queueProviderThread === undefined && queueBehindRun !== undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -9080,7 +9200,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
       const targetProviderThread = freshContext
         ? undefined
-        : modelSelection.instanceId === queueProviderThread.providerInstanceId
+        : queueProviderThread !== undefined &&
+            modelSelection.instanceId === queueProviderThread.providerInstanceId
           ? queueProviderThread
           : rootProviderThreadsForProvider(projection, modelSelection.instanceId)[0];
       const queuedAdapter = yield* providerAdapters
@@ -9127,7 +9248,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
       const rootNodeId = idAllocator.derive.rootNode({ runId });
       const checkpointScope =
-        queueBehindRun.status === "preparing" || worktreeMissingRun !== undefined
+        queueBehindRun?.status === "preparing" || worktreeMissingRun !== undefined
           ? null
           : yield* runtimePolicy.resolve({ thread: projection.thread, modelSelection }).pipe(
               Effect.flatMap((resolvedRuntimePolicy) =>
@@ -9153,9 +9274,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   }),
               ),
             );
-      const queueIsHeld = projection.runs.some(
+      const heldQueue = projection.runs.filter(
         (candidate) => candidate.status === "queued" && candidate.queueHeld === true,
       );
+      const queueIsHeld = heldQueue.length > 0;
+      // A queue that waits only for disk space takes this run with it when space returns.
+      const heldQueueDiskHold = heldQueue.every(isDiskHeld)
+        ? heldQueue[0]?.queueHoldReason
+        : undefined;
       // Buffered wakes need a T3 run for output the CLI already started producing.
       // Stop still holds wakes that arrive before the active run settles.
       const wakeSkipsHold =
@@ -9205,14 +9331,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.explicitQueue === true ? { explicitQueue: true as const } : {}),
         ...(steerWhenReadyRunId === undefined ? {} : { steerWhenReadyRunId }),
         // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
-        ...(worktreeMissingRun !== undefined ||
-        steerFollowUpSource?.status === "cancelled" ||
-        (heldRunsToRelease.length === 0 &&
-          queueIsHeld &&
-          !wakeSkipsHold &&
-          queuedRunStop?.skipsHeldQueue !== true)
+        ...(worktreeMissingRun !== undefined || steerFollowUpSource?.status === "cancelled"
           ? { queueHeld: true }
-          : {}),
+          : diskHold !== null
+            ? { queueHeld: true, queueHoldReason: diskHold }
+            : heldRunsToRelease.length === 0 &&
+                queueIsHeld &&
+                !wakeSkipsHold &&
+                queuedRunStop?.skipsHeldQueue !== true
+              ? {
+                  queueHeld: true,
+                  ...(heldQueueDiskHold === undefined
+                    ? {}
+                    : { queueHoldReason: heldQueueDiskHold }),
+                }
+              : {}),
         queuePosition:
           queuedRunStop !== undefined
             ? 1
@@ -9329,8 +9462,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerInstanceId: queued.providerInstanceId,
             occurredAt: now,
             payload: {
-              ...queued,
-              ...(heldRunsToRelease.includes(queued) ? { queueHeld: false } : {}),
+              ...(heldRunsToRelease.includes(queued) ? withQueueHold(queued, false) : queued),
               queuePosition: (queued.queuePosition ?? queued.ordinal) + 1,
             },
           });
@@ -14169,6 +14301,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           updatedAt: now,
         },
       });
+      // Low disk returns the ready run to the front of a held queue; it starts when space returns.
+      const diskHold = diskHoldApplies(state.run, undefined) ? yield* diskSpaceHold.current : null;
+      if (diskHold !== null) {
+        for (const event of [
+          {
+            type: "run.updated" as const,
+            threadId: command.threadId,
+            runId: state.run.id,
+            nodeId: state.rootNode.id,
+            providerInstanceId: state.run.providerInstanceId,
+            occurredAt: now,
+            payload: withQueueHold(
+              { ...state.run, status: "queued", queuePosition: null },
+              true,
+              diskHold,
+            ),
+          },
+          ...diskHoldEvents(projection.runs, diskHold, now),
+        ]) {
+          yield* emitEvent(event);
+        }
+        return;
+      }
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -14411,7 +14566,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, queueHeld: false },
+        payload: withQueueHold(run, false),
       });
     }
   });
@@ -15054,14 +15209,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
         continue;
       }
-      if (run.queueHeld === true) continue;
+      if (run.queueHeld === true && !isDiskHeld(run)) continue;
       yield* emitEvent({
         type: "run.updated",
         threadId: thread.id,
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: input.now,
-        payload: { ...run, queueHeld: true },
+        payload: withQueueHold(run, true),
       });
     }
     const pullRequests = thread.pullRequests ?? [];
@@ -17987,7 +18142,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             runId: run.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...run, queueHeld: false },
+            payload: withQueueHold(run, false),
           });
         }
         if (queued.length === 0) {
@@ -19164,6 +19319,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
+    releaseDiskHeldRuns,
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,

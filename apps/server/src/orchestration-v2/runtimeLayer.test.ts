@@ -49,6 +49,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -84,6 +85,8 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as DiskSpaceHold from "./DiskSpaceHold.ts";
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "./CheckpointRollbackService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -13025,6 +13028,223 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
 
         const after = yield* orchestrator.getThreadProjection(threadId);
         assert.equal(after.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
+      }),
+    );
+  },
+);
+
+const GB = 1_000_000_000;
+class TestDiskFree extends Context.Service<TestDiskFree, Ref.Ref<number>>()(
+  "t3/orchestration-v2/runtimeLayer.test/TestDiskFree",
+) {}
+const layerDiskSpaceHoldTest = Layer.unwrap(
+  Effect.gen(function* () {
+    const free = yield* TestDiskFree;
+    return Layer.effect(
+      DiskSpaceHold.DiskSpaceHold,
+      DiskSpaceHold.make({ holdBelowBytes: 15 * GB, resumeAtBytes: 20 * GB }),
+    ).pipe(
+      Layer.provide(
+        Layer.mock(HostResources.HostResources)({
+          read: Ref.get(free).pipe(Effect.map((diskFreeBytes) => ({ diskFreeBytes }) as never)),
+        }),
+      ),
+    );
+  }),
+).pipe(Layer.provideMerge(Layer.effect(TestDiskFree, Ref.make(100 * GB))));
+
+it.layer(layerTest.pipe(Layer.provideMerge(layerDiskSpaceHoldTest)))(
+  "OrchestrationV2 disk space hold",
+  (it) => {
+    const setDiskFree = Effect.fn("test.setDiskFree")(function* (bytes: number) {
+      yield* Ref.set(yield* TestDiskFree, bytes);
+      return yield* (yield* DiskSpaceHold.DiskSpaceHold).check;
+    });
+    const createThread = Effect.fn("test.createDiskHoldThread")(function* (threadId: ThreadId) {
+      yield* setDiskFree(100 * GB);
+      yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Disk hold",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+    });
+    const send = Effect.fn("test.sendDiskHoldMessage")(function* (threadId: ThreadId, id: string) {
+      return yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:${id}`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:${id}`),
+        text: id,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+    });
+    const runStatuses = Effect.fn("test.diskHoldRunStatuses")(function* (threadId: ThreadId) {
+      const { runs } = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(threadId);
+      return runs.map((run) => [run.status, run.queueHeld === true]);
+    });
+
+    it.effect("holds a start below the threshold and starts it only at the resume threshold", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make("disk-hold-release");
+        yield* createThread(threadId);
+        const hold = yield* setDiskFree(12 * GB);
+        assert.deepEqual(hold, {
+          type: "disk_space",
+          availableBytes: 12 * GB,
+          holdBelowBytes: 15 * GB,
+          resumeAtBytes: 20 * GB,
+        });
+
+        yield* send(threadId, "first");
+        const held = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        assert.deepEqual(
+          held.map((run) => [run.status, run.queueHeld, run.queueHoldReason]),
+          [["queued", true, hold ?? undefined]],
+        );
+
+        // Between the thresholds the hold stays.
+        assert.isNotNull(yield* setDiskFree(17 * GB));
+        assert.equal(yield* orchestrator.releaseDiskHeldRuns, 0);
+        assert.deepEqual(yield* runStatuses(threadId), [["queued", true]]);
+
+        assert.isNull(yield* setDiskFree(20 * GB));
+        assert.equal(yield* orchestrator.releaseDiskHeldRuns, 1);
+        const started = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        assert.deepEqual(
+          started.map((run) => [run.status, run.queueHoldReason]),
+          [["starting", undefined]],
+        );
+      }),
+    );
+
+    it.effect("starts above the threshold", () =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make("disk-hold-none");
+        yield* createThread(threadId);
+        assert.isNull(yield* setDiskFree(16 * GB));
+        yield* send(threadId, "first");
+        assert.deepEqual(yield* runStatuses(threadId), [["starting", false]]);
+      }),
+    );
+
+    it.effect("Start anyway starts a held run while disk space is still low", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make("disk-hold-override");
+        yield* createThread(threadId);
+        yield* setDiskFree(5 * GB);
+        yield* send(threadId, "first");
+        assert.deepEqual(yield* runStatuses(threadId), [["queued", true]]);
+
+        yield* orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make(`${threadId}:resume`),
+          threadId,
+        });
+        assert.deepEqual(yield* runStatuses(threadId), [["starting", false]]);
+      }),
+    );
+
+    it.effect("leaves a running turn alone and holds the queued run behind it", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make("disk-hold-running");
+        yield* createThread(threadId);
+        yield* send(threadId, "first");
+        const active = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          commandId: CommandId.make(`${threadId}:running`),
+          events: [
+            {
+              id: EventId.make(`${threadId}:running`),
+              type: "run.updated",
+              threadId,
+              runId: active.id,
+              occurredAt: now,
+              payload: { ...active, status: "running", startedAt: now },
+            },
+          ],
+        });
+
+        yield* setDiskFree(1 * GB);
+        yield* send(threadId, "second");
+        assert.deepEqual(yield* runStatuses(threadId), [
+          ["running", false],
+          ["queued", false],
+        ]);
+
+        yield* eventSink.write({
+          commandId: CommandId.make(`${threadId}:completed`),
+          events: [
+            {
+              id: EventId.make(`${threadId}:completed`),
+              type: "run.updated",
+              threadId,
+              runId: active.id,
+              occurredAt: now,
+              payload: { ...active, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+        // The queue moves on as a run's end would move it.
+        yield* orchestrator.resumeQueuedRuns;
+        const after = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        assert.deepEqual(
+          after.map((run) => [run.status, run.queueHeld === true, run.queueHoldReason?.type]),
+          [
+            ["completed", false, undefined],
+            ["queued", true, "disk_space"],
+          ],
+        );
+      }),
+    );
+
+    it.effect("holds a prepared launch until space returns", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make("disk-hold-launch");
+        yield* createThread(threadId);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:launch`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:launch`),
+          text: "Launch",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+        });
+        const preparing = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        assert.equal(preparing.status, "preparing");
+
+        yield* setDiskFree(3 * GB);
+        yield* orchestrator.dispatch({
+          type: "prepared-run.release",
+          commandId: CommandId.make(`${threadId}:prepared`),
+          threadId,
+          runId: preparing.id,
+        });
+        assert.deepEqual(yield* runStatuses(threadId), [["queued", true]]);
+
+        yield* setDiskFree(50 * GB);
+        yield* orchestrator.releaseDiskHeldRuns;
+        assert.deepEqual(yield* runStatuses(threadId), [["starting", false]]);
       }),
     );
   },
