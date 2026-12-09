@@ -9,7 +9,7 @@ This is the full reference. `AGENTS.md` carries only a short pointer to this fil
 1. **Never deploy a worktree branch to prod.** Prod = unit `t3code.service`, loopback `3773`, external `7443`, dir `/home/dgordon/projects/meta/t3code-v2`, userdata `/home/dgordon/.t3/userdata`. The scripts refuse these values (`assertNotProd`); do not work around the guard.
 2. **Never restart `t3code.service` without explicit user approval in this conversation.** Restarting it can kill the very session you are running in.
 3. **Always claim a port through the registry** (`~/.t3-test-deploy/`). Never bind a port by hand. Never pass `--host 0.0.0.0`; test instances bind `127.0.0.1` and are fronted by Caddy.
-4. **Always teardown** after the PR is merged, or when the branch is abandoned. Leaving a slot claimed starves the pool.
+4. **Teardown** after the PR is merged, or when the branch is abandoned. Slots of merged or closed PRs are also released automatically (see [Automatic release](#automatic-release-of-merged-or-closed-slots)), but never evict a live instance whose PR is still open without asking.
 5. **Always post the test-deployment link as a PR comment** once the branch is deployed (see below). The user must be able to jump from the PR straight into the running instance.
 
 ## The pool (10 fixed slots)
@@ -74,6 +74,7 @@ node scripts/test-status.ts --pair <port> --base-url http://127.0.0.1:8080  # tu
 node scripts/test-status.ts --set-pr <url> --port <port>   # backfill the PR url on a claim
 node scripts/test-teardown.ts --port <port> [--purge] [--remove-worktree]
 node scripts/test-teardown.ts --branch t3code/<slug>       # resolve port from claim by branch
+node scripts/test-reap.ts --dry-run         # which slots the hourly reaper would release
 ```
 
 ## The registry (`~/.t3-test-deploy/`)
@@ -176,7 +177,22 @@ node scripts/test-status.ts --pair <port> --base-url http://127.0.0.1:8080
 
 ## If the port pool is exhausted
 
-All 10 slots claimed → run `node scripts/test-status.ts`, reclaim any slot marked **stale** (dead unit / post-reboot): `node scripts/test-teardown.ts --port <staleport>`, then retry `test-deploy` (it auto-reclaims stale slots first). If every slot is genuinely **alive**, **stop and ask the user** which test instance to tear down — never evict a live instance on your own.
+All 10 slots claimed → run `node scripts/test-status.ts`, reclaim any slot marked **stale** (dead unit / post-reboot): `node scripts/test-teardown.ts --port <staleport>`, then retry `test-deploy` (it auto-reclaims stale slots first). If every slot is genuinely **alive**, run `node scripts/test-reap.ts` first (it frees merged and closed PRs' slots); if all are still held by open PRs, **stop and ask the user** which test instance to tear down — never evict a live open-PR instance on your own.
+
+## Automatic release of merged or closed slots
+
+`scripts/test-reap.ts` walks every claim and asks GitHub (`DanielGGordon/t3code`) for its pull request: the claim's `prUrl`, else the PR whose head is the claim's branch. A slot is torn down (`test-teardown.ts --port <n> --purge`, which stops the unit by name) when its PR is **merged or closed**, or when the claim has no PR at all and its worktree directory is gone. It never touches a slot whose PR is **open**, and it leaves a slot alone when GitHub cannot be read (`gh` missing or unauthenticated). Teardown keeps the prod guards (7443, 3773, `t3code.service`). `--dry-run` only reports.
+
+An hourly systemd user timer runs it. The unit files live in `deploy/`; install once per box:
+
+```bash
+cp deploy/t3-test-reap.service deploy/t3-test-reap.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now t3-test-reap.timer
+journalctl --user -u t3-test-reap.service   # what it released
+```
+
+The service runs the script from the main checkout (`~/projects/meta/t3code`), so pull `main` there to update it.
 
 ## PR flow
 

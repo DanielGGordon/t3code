@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly: release t3 test-deploy slots whose PR is merged or closed
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
