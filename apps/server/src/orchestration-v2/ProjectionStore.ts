@@ -224,6 +224,7 @@ export type ProjectionStoreV2Error = typeof ProjectionStoreV2Error.Type;
 
 export type ProjectionRecoveryKind =
   | "queued-runs"
+  | "disk-held-runs"
   | "runtime"
   | "restart-continuations"
   | "subagent-results"
@@ -6386,6 +6387,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     WHERE active.thread_id = orchestration_v2_projection_runs.thread_id
                       AND active.status IN ('preparing', 'starting', 'running', 'waiting')
                   )
+              `;
+            case "disk-held-runs":
+              return sql`
+                SELECT thread_id FROM orchestration_v2_projection_runs
+                WHERE status = 'queued'
+                  AND CASE WHEN json_valid(payload_json)
+                    THEN json_extract(payload_json, '$.queueHeld') IS 1
+                      AND json_extract(payload_json, '$.queueHoldReason.type') = 'disk_space'
+                    ELSE 0 END
               `;
             case "unread-steers":
               return sql`

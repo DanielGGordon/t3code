@@ -163,6 +163,8 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 
 If you stop the agent or the server restarts, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
 
+When the disk that holds T3 Code's data runs low, new turns wait instead of starting, from you, scheduled tasks, other agents, and new threads alike; turns already running carry on. The queue shows how much space is free and when it starts again, and it starts by itself once enough space is back. **Start anyway** starts the thread now. A few turns start regardless because they pick up their context as they start: the first turn of a fork, the turn that takes in a merged fork, the first turn after a session reset, and your message to a thread stopped by a usage limit. The server holds new turns below 15 GB free and starts them again at 20 GB; set `T3CODE_DISK_HOLD_BELOW_GB` and `T3CODE_DISK_RESUME_AT_GB` in the server environment to change that, and `T3CODE_DISK_HOLD_BELOW_GB=0` turns it off.
+
 ## Commands and skills
 
 Type `/` for commands or `$` for skills from the selected environment and provider.

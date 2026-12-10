@@ -1,4 +1,8 @@
-import type { OrchestrationV2Run, OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type {
+  OrchestrationV2QueueHoldReason,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 export function isAutomaticCompletionRun(
@@ -49,3 +53,20 @@ export function queuedRunsInDeliveryOrder(
     }
   }
 }
+
+/** Every hold change goes through here, so a release or another hold never keeps a stale reason. */
+export function withQueueHold(
+  run: OrchestrationV2Run,
+  held: boolean,
+  reason?: OrchestrationV2QueueHoldReason,
+): OrchestrationV2Run {
+  const { queueHoldReason: _previous, ...rest } = run;
+  return {
+    ...rest,
+    queueHeld: held,
+    ...(held && reason !== undefined ? { queueHoldReason: reason } : {}),
+  };
+}
+
+export const isDiskHeld = (run: OrchestrationV2Run) =>
+  run.status === "queued" && run.queueHeld === true && run.queueHoldReason?.type === "disk_space";

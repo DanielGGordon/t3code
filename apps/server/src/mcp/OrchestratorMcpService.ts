@@ -1120,6 +1120,15 @@ function detailActiveRunId(
   );
 }
 
+function threadQueueHold(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+): Pick<OrchestratorMcpThreadDetail, "queueHoldReason"> {
+  const reason = runs.find(
+    (run) => run.status === "queued" && run.queueHeld === true && run.queueHoldReason !== undefined,
+  )?.queueHoldReason;
+  return reason === undefined ? {} : { queueHoldReason: reason };
+}
+
 function threadDetail(
   scope: McpInvocationScope,
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "runtimeRequests">,
@@ -1177,6 +1186,7 @@ function threadDetail(
     ...threadSnooze(shell, nowMs),
     pinned: shell.pinnedAt != null,
     ...threadBackgroundWork(shell),
+    ...threadQueueHold(projection.runs),
     createdAt: DateTime.formatIso(projection.thread.createdAt),
     updatedAt: DateTime.formatIso(projection.thread.updatedAt),
   };

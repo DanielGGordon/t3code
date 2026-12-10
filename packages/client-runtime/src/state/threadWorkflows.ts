@@ -3,6 +3,7 @@ import {
   isCompactionCommandMessage,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
+  type OrchestrationV2QueueHoldReason,
 } from "@t3tools/contracts";
 import { copySorted } from "@t3tools/shared/Array";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
@@ -41,6 +42,8 @@ export interface ThreadQueueWorkflowState {
   readonly activeRun: Run | null;
   readonly queuedRuns: ReadonlyArray<QueuedThreadRun>;
   readonly isHeld: boolean;
+  /** Set while the queue waits for disk space on the server; resuming starts it anyway. */
+  readonly diskHold: OrchestrationV2QueueHoldReason | null;
   readonly canPromoteToSteer: boolean;
   /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
   readonly promoteSkipsCompaction: boolean;
@@ -227,6 +230,13 @@ export function deriveThreadQueueWorkflowState(
     activeRun,
     queuedRuns,
     isHeld: projection.runs.some((run) => run.status === "queued" && run.queueHeld === true),
+    diskHold:
+      projection.runs.find(
+        (run) =>
+          run.status === "queued" &&
+          run.queueHeld === true &&
+          run.queueHoldReason?.type === "disk_space",
+      )?.queueHoldReason ?? null,
     canSendNow:
       activeRun === null &&
       projection.thread.archivedAt == null &&

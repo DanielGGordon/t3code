@@ -27,7 +27,7 @@ import type * as ThreadManagement from "../../../orchestration-v2/ThreadManageme
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
-import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
+import { isDiskHeld, queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
 
@@ -44,6 +44,9 @@ function queueEntry(
     queuedRunId: run.id,
     text: characters.slice(0, limit).join(""),
     truncated: characters.length > limit,
+    ...(run.queueHeld === true && run.queueHoldReason !== undefined
+      ? { holdReason: run.queueHoldReason }
+      : {}),
   };
 }
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
@@ -361,6 +364,26 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        // Starts a queue held only for disk space, as a person's Start anyway does. A queue a
+        // person stopped, or one held after a failure, waits for that person.
+        if (input.action === "resume") {
+          const { projection } = yield* readThread(input.threadId, ["runs"], {
+            runStatuses: ["queued"],
+          });
+          const held = projection.runs.filter(
+            (run) => run.status === "queued" && run.queueHeld === true,
+          );
+          if (held.length === 0 || !held.every(isDiskHeld)) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                held.length === 0
+                  ? "The queue is not held."
+                  : "The queue is held for a person, not for disk space; only they can resume it.",
+            });
+          }
+          return yield* dispatch(input.threadId, (common) => ({ ...common, type: "queue.resume" }));
+        }
         const runId = yield* required(input.queuedRunId, "queuedRunId");
         switch (input.action) {
           case "edit": {

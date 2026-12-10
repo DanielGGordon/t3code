@@ -30,6 +30,7 @@ import {
   CalendarClockIcon,
   ChevronDownIcon,
   Clock3Icon,
+  HardDriveIcon,
   MessagesSquareIcon,
   PencilIcon,
   XIcon,
@@ -53,6 +54,7 @@ import { Button, InlineButton } from "../ui/button";
 import { Kbd, KbdGroup } from "../ui/kbd";
 import { toastManager } from "../ui/toast";
 import { m } from "../../i18n/messages";
+import { getFormattingLocale } from "../../i18n/runtime";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
@@ -267,6 +269,26 @@ export function QueuedRunsControl({
 
   if (items.length === 0) return null;
 
+  const startAnyway = async () => {
+    setBusyRunId(queued[0]?.run.id ?? null);
+    const result = await resume({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId },
+    });
+    setBusyRunId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not start the queue")),
+        description:
+          error instanceof Error
+            ? (thrownErrorMessage(error, m) ?? error.message)
+            : m(msg("An error occurred.")),
+      });
+    }
+  };
+
   const remove = async (runId: RunId) => {
     setBusyRunId(runId);
     await cancel({
@@ -301,6 +323,22 @@ export function QueuedRunsControl({
           },
         )}`}
       </span>
+      {workflow?.diskHold ? (
+        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 pe-1 text-muted-foreground text-xs">
+          <HardDriveIcon aria-hidden className="size-3.5 shrink-0" />
+          <span>
+            {gt`Waiting for disk space: ${{ free: formatDiskGb(workflow.diskHold.availableBytes) }} GB free, starts again at ${{ resumeAt: formatDiskGb(workflow.diskHold.resumeAtBytes) }} GB`}
+          </span>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={busyRunId !== null}
+            onClick={() => void startAnyway()}
+          >
+            <T>Start anyway</T>
+          </Button>
+        </div>
+      ) : null}
       <ol className="flex flex-col items-end gap-3" id={queueListId}>
         {visibleItems.map((item, position) => {
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
@@ -497,6 +535,13 @@ export function QueuedRunsControl({
         </div>
       ) : null}
     </section>
+  );
+}
+
+// Decimal GB, as the server's thresholds are set, so "20 GB" reads back as configured.
+function formatDiskGb(bytes: number): string {
+  return new Intl.NumberFormat(getFormattingLocale(), { maximumFractionDigits: 1 }).format(
+    bytes / 1_000_000_000,
   );
 }
 

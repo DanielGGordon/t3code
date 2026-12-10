@@ -40,6 +40,7 @@ import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
+  OrchestrationV2QueueHoldReason,
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
 } from "./orchestrationV2.ts";
@@ -502,6 +503,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestratorMcpThreadBackgroundTask)),
+  /** Set while the thread's queue waits for disk space; `t3_queue` `resume` starts it anyway. */
+  queueHoldReason: Schema.optional(OrchestrationV2QueueHoldReason),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
