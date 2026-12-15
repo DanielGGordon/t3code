@@ -21,7 +21,7 @@ import {
   paceOf,
   paceRemainingPercent,
   resolveNewThreadModelSelection,
-  preferSoonerExpiringClaudeInstance,
+  preferSoonestResettingSubscription,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
 
@@ -1153,7 +1153,7 @@ describe("sameUsageLimitCommandCoverage", () => {
   });
 });
 
-describe("preferSoonerExpiringClaudeInstance", () => {
+describe("preferSoonestResettingSubscription", () => {
   const claudeModels = [
     { slug: "claude-opus-5-5", name: "Opus", isCustom: false, isDefault: true, capabilities: null },
   ];
@@ -1183,7 +1183,7 @@ describe("preferSoonerExpiringClaudeInstance", () => {
   const soon = "2026-09-05T12:00:00.000Z";
   const later = "2026-09-09T12:00:00.000Z";
   const pick = (providers: ServerProvider[], instance = "claudeAgent") =>
-    preferSoonerExpiringClaudeInstance({
+    preferSoonestResettingSubscription({
       selection: { instanceId: ProviderInstanceId.make(instance), model: "claude-opus-5-5" },
       providers,
       now,
@@ -1218,13 +1218,97 @@ describe("preferSoonerExpiringClaudeInstance", () => {
     expect(pick(providers)).toBe(expected);
   });
 
+  const codex = (usedPercent: number, resetsAt: string) =>
+    provider({
+      models: [
+        { slug: "gpt-6.3", name: "GPT", isCustom: false, isDefault: true, capabilities: null },
+        { slug: "gpt-6.2", name: "GPT", isCustom: false, isDefault: false, capabilities: null },
+      ],
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "primary",
+            kind: "weekly",
+            label: "Weekly",
+            usedPercent,
+            windowDurationMins: 10080,
+            resetsAt,
+          },
+        ],
+      },
+    });
+
+  it.each([
+    [
+      "Claude moves to Codex",
+      [claude("claudeAgent", 20, later), codex(20, soon)],
+      "claudeAgent",
+      "codex",
+    ],
+    ["Codex moves to Claude", [claude("work", 20, soon), codex(20, later)], "codex", "work"],
+    [
+      "Codex near max stays out",
+      [claude("claudeAgent", 20, later), codex(95, soon)],
+      "claudeAgent",
+      null,
+    ],
+  ])("%s", (_name, providers, instance, expected) => {
+    expect(pick(providers, instance)).toBe(expected);
+  });
+
+  it("keeps a project's own default on its driver", () => {
+    expect(
+      preferSoonestResettingSubscription({
+        selection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" },
+        providers: [claude("claudeAgent", 20, later), claude("work", 20, soon), codex(20, soon)],
+        now,
+        sameDriver: true,
+      })?.instanceId,
+    ).toBe("work");
+    expect(
+      preferSoonestResettingSubscription({
+        selection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" },
+        providers: [claude("claudeAgent", 20, later), codex(20, soon)],
+        now,
+        sameDriver: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("starts another driver on its remembered model, else its default", () => {
+    const providers = [claude("claudeAgent", 20, later), codex(20, soon)];
+    const selection = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-opus-5-5",
+    };
+    const remembered = {
+      [ProviderInstanceId.make("codex")]: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6.2",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+    };
+    expect(preferSoonestResettingSubscription({ selection, providers, now, remembered })).toEqual(
+      remembered[ProviderInstanceId.make("codex")],
+    );
+    expect(preferSoonestResettingSubscription({ selection, providers, now })).toEqual({
+      instanceId: "codex",
+      model: "gpt-6.3",
+    });
+  });
+
   it("leaves other drivers alone", () => {
-    expect(pick([provider({}), claude("work", 20, soon)], "codex")).toBeNull();
+    const cursor = provider({
+      instanceId: ProviderInstanceId.make("cursor"),
+      driver: ProviderDriverKind.make("cursor"),
+    });
+    expect(pick([cursor, claude("work", 20, soon)], "cursor")).toBeNull();
   });
 
   it("keeps the model's options when the model exists on the target", () => {
     expect(
-      preferSoonerExpiringClaudeInstance({
+      preferSoonestResettingSubscription({
         selection: {
           instanceId: ProviderInstanceId.make("claudeAgent"),
           model: "claude-opus-5-5",

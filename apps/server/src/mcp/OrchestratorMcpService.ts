@@ -72,7 +72,7 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3too
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { preferSoonerExpiringClaudeInstance } from "@t3tools/shared/usageLimits";
+import { preferSoonestResettingSubscription } from "@t3tools/shared/usageLimits";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
@@ -1850,7 +1850,7 @@ const make = Effect.gen(function* () {
           eligible.push(provider);
         }
       }
-      const moved = preferSoonerExpiringClaudeInstance({
+      const moved = preferSoonestResettingSubscription({
         selection: input.selection,
         providers: eligible,
         now: DateTime.toEpochMillis(yield* DateTime.now),

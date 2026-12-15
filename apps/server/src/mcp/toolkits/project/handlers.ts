@@ -35,7 +35,7 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import {
-  preferSoonerExpiringClaudeInstance,
+  preferSoonestResettingSubscription,
   resolveNewThreadModelSelection,
 } from "@t3tools/shared/usageLimits";
 import {
@@ -456,7 +456,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           validatedModelSelection !== undefined ||
           projectSettings === undefined
             ? null
-            : preferSoonerExpiringClaudeInstance({
+            : preferSoonestResettingSubscription({
                 selection: caller.modelSelection,
                 providers: yield* ProviderRegistry.ProviderRegistry.pipe(
                   Effect.flatMap((registry) => registry.getProviders),

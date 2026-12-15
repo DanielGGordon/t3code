@@ -44,6 +44,7 @@ import {
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { trackPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
+import { rebalanceDraftSubscription } from "../lib/seedDraftModelSelection";
 import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
@@ -59,7 +60,7 @@ import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import {
-  preferSoonerExpiringClaudeInstance,
+  preferSoonestResettingSubscription,
   resolveNewThreadModelSelection,
 } from "@t3tools/shared/usageLimits";
 
@@ -203,21 +204,28 @@ export function createNewThreadHandler(router: AnyRouter) {
     const projectDefaultModelSelection = fallbackResolution.fallback
       ? fallbackResolution.selection
       : configuredDefaultModelSelection;
-    // A project default is a deliberate choice; otherwise a Claude chat starts on the subscription
-    // that resets soonest, whatever the last chat used.
-    const soonerClaudeSelection = projectDefaultModelSelection
+    // Fork: a new Claude or Codex chat starts on the subscription that resets soonest. The
+    // app-wide default always resolves to something, so only a project's own default model is
+    // kept, and then it only moves between accounts of its provider.
+    const soonerSubscriptionSelection = fallbackResolution.fallback
       ? null
-      : preferSoonerExpiringClaudeInstance({
-          selection: carryModelSelection ?? stickySelection ?? unconfiguredDefaultSelection,
+      : preferSoonestResettingSubscription({
+          selection:
+            projectDefaultModelSelection ??
+            carryModelSelection ??
+            stickySelection ??
+            unconfiguredDefaultSelection,
           providers: environmentProviders ?? [],
           settings: targetServerSettings,
           projectId: projectRef.projectId,
           now: Date.now(),
+          remembered: stickyState.stickyModelSelectionByProvider,
+          sameDriver: projectSettings.sources.defaultModelSelection === "project",
         });
     const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
     const resolveModelSelectionOverride = (destinationDraftId: DraftId) =>
       resolveNewThreadModelSelectionOverride({
-        projectDefaultSelection: projectDefaultModelSelection ?? soonerClaudeSelection,
+        projectDefaultSelection: soonerSubscriptionSelection ?? projectDefaultModelSelection,
         carrySelection: carryModelSelection,
         carrySourceDraftId:
           currentRouteTarget?.kind === "draft" ? currentRouteTarget.draftId : null,
@@ -409,6 +417,12 @@ export function createNewThreadHandler(router: AnyRouter) {
         interactionMode: latestActiveDraftThread.interactionMode,
         ...pickExplicitWorkspaceOptions(options),
       });
+      rebalanceDraftSubscription(
+        currentRouteTarget.draftId,
+        projectRef,
+        environmentProviders ?? [],
+        Date.now(),
+      );
       seedPrompt(currentRouteTarget.draftId);
       return Promise.resolve({
         draftId: currentRouteTarget.draftId,
