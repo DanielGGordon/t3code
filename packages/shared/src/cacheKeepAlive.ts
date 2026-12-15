@@ -173,7 +173,7 @@ export type CacheKeepAliveState =
   | { readonly kind: "paused"; readonly nudgeCount: number }
   /** The conversation is not on a provider with an hour-long cache. */
   | { readonly kind: "unsupported" }
-  /** Archived, settled or snoozed: put away, so no pings. */
+  /** Archived or snoozed, or a settled subagent: put away, so no pings. */
   | { readonly kind: "parked" }
   /** A turn is running or queued, or the thread is waiting on the user. */
   | { readonly kind: "busy" }
@@ -356,10 +356,12 @@ function keepAliveStateOf(
   const context = thread.cacheKeepAliveContext ?? null;
   if (context === null) return { kind: "cold" };
   if (!cacheKeepAliveSupportsDriver(context.driver)) return { kind: "unsupported" };
+  // Agents settle their own threads when a turn ends, so "settled" alone does not mean the user
+  // is done with a conversation they keep warm. Delegated children are the finished work to skip.
   if (
     thread.archivedAt !== null ||
     thread.deletedAt !== null ||
-    thread.settledOverride === "settled" ||
+    (thread.settledOverride === "settled" && thread.lineage?.relationshipToParent === "subagent") ||
     (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
   ) {
     return { kind: "parked" };
@@ -461,7 +463,7 @@ function cacheKeepAliveStatus(
     case "unsupported":
       return ["No Claude session holds this conversation yet"];
     case "parked":
-      return ["Left alone while archived, settled or snoozed"];
+      return ["Left alone while archived, snoozed or a settled subagent"];
     case "busy":
       return ["Starts when this turn finishes"];
     case "cold":

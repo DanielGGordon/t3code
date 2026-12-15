@@ -615,14 +615,14 @@ it.effect("a queued message cancelled before it started leaves the warm run in c
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("refuses pings mid-turn, off Claude, and for archived, snoozed or settled threads", () =>
+it.effect("refuses pings mid-turn, off Claude, and for archived or snoozed threads", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const busyId = ThreadId.make("thread:keep-alive-busy");
     yield* createIdleThread(busyId);
     const unboundId = ThreadId.make("thread:keep-alive-unbound");
     const unboundRun = yield* createIdleThread(unboundId, { bindClaude: false });
-    const parked = yield* Effect.forEach(["archived", "snoozed", "settled"] as const, (kind) =>
+    const parked = yield* Effect.forEach(["archived", "snoozed"] as const, (kind) =>
       Effect.gen(function* () {
         const threadId = ThreadId.make(`thread:keep-alive-${kind}`);
         return { kind, threadId, run: yield* createIdleThread(threadId) };
@@ -646,17 +646,34 @@ it.effect("refuses pings mid-turn, off Claude, and for archived, snoozed or sett
       yield* orchestrator.dispatch(
         kind === "archived"
           ? { ...common, type: "thread.archive" }
-          : kind === "snoozed"
-            ? {
-                ...common,
-                type: "thread.snooze",
-                snoozedUntil: DateTime.formatIso(yield* minutesFromNow(120)),
-              }
-            : { ...common, type: "thread.settle" },
+          : {
+              ...common,
+              type: "thread.snooze",
+              snoozedUntil: DateTime.formatIso(yield* minutesFromNow(120)),
+            },
       );
       assert.isNull(yield* pingCommand(threadId).pipe(Effect.orElseSucceed(() => null)), kind);
       assert.isTrue(yield* refused(forcedPing(threadId, run.id)), kind);
     }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps pinging a thread its own agent settled, and leaves it settled", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:keep-alive-self-settled");
+    yield* createIdleThread(threadId);
+    yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+      type: "thread.settle",
+      commandId: CommandId.make(nextId("settle")),
+      threadId,
+    });
+    yield* TestClock.adjust("55 minutes");
+
+    yield* pingAndFinish(threadId);
+
+    const shell = yield* shellOf(threadId);
+    expect(shell.cacheKeepAlive?.nudgeCount).toBe(1);
+    expect(shell.settledOverride).toBe("settled");
   }).pipe(Effect.provide(layerTest)),
 );
 
