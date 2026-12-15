@@ -143,9 +143,8 @@ describe("cacheKeepAliveState", () => {
     expect(stateOf({ cacheKeepAliveContext: null }).kind).toBe("cold");
   });
 
-  it("leaves archived, settled and snoozed threads alone", () => {
+  it("leaves archived and snoozed threads alone", () => {
     expect(stateOf({ archivedAt: at(lastRequestMs) }).kind).toBe("parked");
-    expect(stateOf({ settledOverride: "settled" }).kind).toBe("parked");
     expect(stateOf({ snoozedUntil: at(nudgeAtMs + 1) }).kind).toBe("parked");
     // A snooze that already woke does not hold the thread back.
     expect(stateOf({ snoozedUntil: at(nudgeAtMs - 1) }).kind).toBe("due");
@@ -333,6 +332,25 @@ describe("cacheKeptWarmByHeartbeat", () => {
   });
 });
 
+describe("settled threads", () => {
+  const lineage = (relationshipToParent: "subagent" | "fork" | null) => ({
+    parentThreadId: ThreadId.make("thread:parent"),
+    relationshipToParent,
+    rootThreadId: ThreadId.make("thread:parent"),
+  });
+
+  it("keeps a settled conversation warm, since agents settle their own threads", () => {
+    expect(stateOf({ settledOverride: "settled" }).kind).toBe("due");
+    expect(stateOf({ settledOverride: "settled", lineage: lineage("fork") }).kind).toBe("due");
+  });
+
+  it("leaves a settled subagent alone", () => {
+    expect(stateOf({ settledOverride: "settled", lineage: lineage("subagent") }).kind).toBe(
+      "parked",
+    );
+  });
+});
+
 describe("subagent threads", () => {
   const lineage = (relationshipToParent: "subagent" | "fork" | null) => ({
     parentThreadId: ThreadId.make("thread:parent"),
@@ -381,7 +399,7 @@ describe("subagent threads", () => {
         cacheKeepAlive: { ...idle.cacheKeepAlive!, mode: "compact", lastCompactRunId: runId },
       }),
       parentOf({ archivedAt: at(lastRequestMs) }),
-      parentOf({ settledOverride: "settled" }),
+      parentOf({ snoozedUntil: at(nudgeAtMs + 1) }),
       parentOf({ cacheKeepAliveContext: { ...context, driver: ProviderDriverKind.make("codex") } }),
     ]) {
       expect(childState(child(), parent)).toBe("off");

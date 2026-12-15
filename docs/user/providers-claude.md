@@ -74,7 +74,8 @@ pauses keep-warm or compacts in the violet mode once the thread is idle and the 
 still live. Each ping reads the cached context and uses some of your limits.
 
 Pings and compactions run with the client closed. They wait for an idle thread with a live
-cache and skip settled, snoozed, and archived threads. Automatic compaction appears as a
+cache and skip snoozed and archived threads, and settled subagent threads. A conversation that
+is settled, by you or by its own agent when a turn ends, is still kept warm. Automatic compaction appears as a
 `/compact` turn and skips threads whose last turn was already a compaction. In Alfred,
 the cache-expiry alert offers a **Compact** button beside **Nudge**. Agents can
 turn on the default with `enable_cache_keep_alive` in the `t3_thread_organize` tool or
