@@ -1,6 +1,6 @@
 # Local Test-Deployment Standard
 
-When you finish a feature or bugfix on a `t3code/*` branch in a worktree, **do not merge to `main`.** Instead, deploy the branch to a disposable **local test instance** and hand it to the user for review. Prod stays untouched until the user approves the PR.
+When you finish a feature or bugfix on a `t3code/*` branch in a worktree, open a PR, deploy the branch to a disposable **local test instance** to verify it, then merge the PR yourself unless there is a question only Dan can answer. Prod is redeployed only by Dan (`/redeploy`), never by an agent.
 
 This is the full reference. `AGENTS.md` carries only a short pointer to this file.
 
@@ -68,7 +68,7 @@ In degraded mode (neither the hostname nor the legacy URL reachable) the comment
 
 ## The handoff message (say exactly this, with the real URLs filled in)
 
-> Ok I finished that feature and pushed it to `<test-url>`. PR is here `<pr-url>`. Try it out and let me know if it is good. If it is, I'll merge the PR to main and re-deploy prod.
+> Done: `<one line>`. PR `<pr-url>` is merged; it was verified on `<test-url>`. Prod is not redeployed — run `/redeploy` when you want it live.
 
 `<test-url>` is the full `https://t3-test-<port>.gordonlabs.dev/pair#token=…` link `test-deploy` printed. Pairing tokens last ~1 hour; after that (or after a purge), re-mint with `node scripts/test-status.ts --pair <port>`. Once the user pairs, they stay logged in on that slot's URL for 30 days — redeploying the same branch to the same slot keeps them paired.
 
@@ -228,15 +228,18 @@ gh pr create --repo DanielGGordon/t3code --base main --head t3code/<slug> --fill
 
 Until `test-deploy` can open the PR for you (needs `gh` authenticated), it still works end-to-end; it just prints the exact `gh pr create …` command and stores `prUrl: null` in the claim (backfill later with `test-status --set-pr <url> --port <port>`).
 
-## After the user approves (and only then)
+## After verification: merge (agent) and redeploy (Dan)
 
 ```bash
+# Agent's steps:
 gh pr merge <pr> --repo DanielGGordon/t3code --squash --delete-branch
-# then /redeploy (the redeploy skill), never a manual checkout, build or systemctl restart
 node scripts/test-teardown.ts --port <port> --purge --remove-worktree
+
+# Dan's /redeploy does the rest; agents stop here
+# (the redeploy skill: sync the prod checkout, build, wait for idle, restart t3code.service)
 ```
 
-`/redeploy` syncs the prod checkout, builds, waits for every thread to be idle and restarts `t3code.service` through a detached unit. Once prod runs the bundle, a build carries its own web client, so web-only changes also reach users only through that restart. Restarting `t3code.service` restarts your own host process context if you run inside it, so always confirm with the user and expect the command to interrupt the session.
+`/redeploy` is Dan's: it syncs the prod checkout, builds, waits for every thread to be idle and restarts `t3code.service` through a detached unit. Agents never run it, never check out, build or pull in the prod checkout and never restart the unit. Once prod runs the bundle, a build carries its own web client, so web-only changes also reach users only through that restart, which Dan triggers. Restarting `t3code.service` restarts the host process context of any session running inside it and interrupts that session.
 
 ## First-time setup (once per box, needs the user)
 
@@ -304,7 +307,7 @@ The agent **cannot** authenticate `gh` non-interactively without a secret the us
 ## Non-goals
 
 - No rewrites of prod Caddy config beyond the pool's own blocks (the marked `t3-test-pool-hosts` block in `t3-trusted.Caddyfile`, the legacy `7444–7453` blocks in `Caddyfile`). No touching any other site.
-- No auto-merge of PRs. Merging happens only after explicit user approval.
-- No prod restarts except the explicit, user-approved post-merge `/redeploy`.
+- Agents merge their own PRs once verified, unless there is a question only Dan can answer.
+- No prod restarts by agents; only Dan's `/redeploy` restarts prod.
 - No `--host 0.0.0.0` / direct internet binding for test instances (loopback + Caddy only).
 - No modification of prod's `~/.t3/userdata` — test data lives entirely under `~/.t3-test-deploy/`.
