@@ -9,6 +9,7 @@ import {
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { rebalanceDraftSubscription } from "../lib/seedDraftModelSelection";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
@@ -977,6 +978,20 @@ export default function ChatView(props: ChatViewProps) {
       })
     : null;
   const draftFallback = draftModelResolution?.fallback ? draftModelResolution : null;
+  const draftEnvironmentId = draftThread?.environmentId;
+  const draftProjectId = draftThread?.projectId;
+  const draftProviders =
+    draftEnvironmentId === undefined ? undefined : providersByEnvironment.get(draftEnvironmentId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an untouched draft follows server usage and the clock across weekly resets
+  useEffect(() => {
+    if (routeKind !== "draft" || !draftId || !draftEnvironmentId || !draftProjectId) return;
+    rebalanceDraftSubscription(
+      draftId,
+      scopeProjectRef(draftEnvironmentId, draftProjectId),
+      draftProviders ?? [],
+      Date.parse(`${nowMinute}:00Z`),
+    );
+  }, [routeKind, draftId, draftEnvironmentId, draftProjectId, draftProviders, nowMinute]);
   const localDraftThread = draftThread
     ? buildLocalDraftThread(
         threadId,

@@ -1,7 +1,7 @@
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef, ServerProvider } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
-  preferSoonerExpiringClaudeInstance,
+  preferSoonestResettingSubscription,
   resolveNewThreadModelSelection,
 } from "@t3tools/shared/usageLimits";
 
@@ -19,9 +19,11 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
   const project = readProject(projectRef);
   const settings = readEnvironment(projectRef.environmentId)?.serverConfig?.settings;
   const providers = readEnvironmentProviders(projectRef.environmentId) ?? [];
-  const defaultSelection = settings
-    ? resolveProjectSettings(settings, projectRef.projectId, project ?? undefined).settings
-        .defaultModelSelection
+  const projectSettings = settings
+    ? resolveProjectSettings(settings, projectRef.projectId, project ?? undefined)
+    : null;
+  const defaultSelection = projectSettings
+    ? projectSettings.settings.defaultModelSelection
     : (project?.defaultModelSelection ?? null);
   const stickyState = useComposerDraftStore.getState();
   const stickySelection = stickyState.stickyActiveProvider
@@ -39,17 +41,51 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
     projectId: projectRef.projectId,
     now: Date.now(),
   });
-  // Fork: without a project default, a Claude draft starts on the subscription that resets soonest.
+  // Fork: a Claude or Codex draft starts on the subscription that resets soonest.
   const selection =
-    (resolution.fallback ? resolution.selection : defaultSelection) ??
-    (settings
-      ? preferSoonerExpiringClaudeInstance({
-          selection: stickySelection ?? unconfiguredDefaultSelection,
+    (settings && !resolution.fallback
+      ? preferSoonestResettingSubscription({
+          selection: defaultSelection ?? stickySelection ?? unconfiguredDefaultSelection,
           providers,
           settings,
           projectId: projectRef.projectId,
           now: Date.now(),
+          remembered: stickyState.stickyModelSelectionByProvider,
+          sameDriver: projectSettings?.sources.defaultModelSelection === "project",
         })
-      : null);
+      : null) ?? (resolution.fallback ? resolution.selection : defaultSelection);
+  if (selection) store.setModelSelection(draftId, selection, { replaceOptions: true });
+}
+
+/**
+ * Fork: moves a draft nobody picked a model for onto the subscription that resets soonest now.
+ * A draft can sit open across a weekly reset, or open before its usage arrives.
+ */
+export function rebalanceDraftSubscription(
+  draftId: DraftId,
+  projectRef: ScopedProjectRef,
+  providers: readonly ServerProvider[],
+  now: number,
+): void {
+  const store = useComposerDraftStore.getState();
+  const draft = store.getComposerDraft(draftId);
+  if (!draft?.activeProvider || hasExplicitComposerModelSelection(draft)) return;
+  const settings = readEnvironment(projectRef.environmentId)?.serverConfig?.settings;
+  if (!settings) return;
+  const project = readProject(projectRef);
+  const projectSettings = resolveProjectSettings(
+    settings,
+    projectRef.projectId,
+    project ?? undefined,
+  );
+  const selection = preferSoonestResettingSubscription({
+    selection: draft.modelSelectionByProvider[draft.activeProvider] ?? null,
+    providers,
+    settings,
+    projectId: projectRef.projectId,
+    now,
+    remembered: store.stickyModelSelectionByProvider,
+    sameDriver: projectSettings.sources.defaultModelSelection === "project",
+  });
   if (selection) store.setModelSelection(draftId, selection, { replaceOptions: true });
 }

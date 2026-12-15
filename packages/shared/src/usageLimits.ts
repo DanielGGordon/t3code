@@ -117,8 +117,11 @@ export function resolveNewThreadModelSelection(input: {
   };
 }
 
-/** A Claude subscription this full is left alone for new chats, however soon its week ends. */
-const CLAUDE_NEAR_MAX_PERCENT = 90;
+/** A subscription this full is left alone for new chats, however soon its week ends. */
+const SUBSCRIPTION_NEAR_MAX_PERCENT = 90;
+
+/** Drivers whose weekly subscription windows new chats balance across. */
+const SUBSCRIPTION_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 
 function liveWindows(provider: ServerProvider, now: number): readonly ServerProviderUsageWindow[] {
   return (provider.usageLimits?.windows ?? []).filter((window) => {
@@ -128,24 +131,27 @@ function liveWindows(provider: ServerProvider, now: number): readonly ServerProv
 }
 
 /**
- * Among the account's Claude subscriptions, the one whose weekly allowance resets first (its
- * remaining quota is the cheapest to spend), skipping any that is near its limit. Returns the
- * selection moved onto that instance, or null when nothing should change: not a Claude selection,
- * the chat's subscription already resets first (or ties), or none is usable.
+ * Moves a Claude or Codex selection onto the subscription whose weekly allowance resets first,
+ * skipping any near its limit; null leaves it alone. `remembered` holds each instance's last
+ * selection, used when the move crosses drivers.
  */
-export function preferSoonerExpiringClaudeInstance(input: {
+export function preferSoonestResettingSubscription(input: {
   readonly selection: ModelSelection | null;
   readonly providers: readonly ServerProvider[];
   readonly now: number;
   readonly settings?: ServerSettings;
   readonly projectId?: ProjectId | null;
+  readonly remembered?: Partial<Record<ProviderInstanceId, ModelSelection>>;
+  /** A project's own default model only moves between accounts of its driver. */
+  readonly sameDriver?: boolean;
 }): ModelSelection | null {
   const { selection, providers, now } = input;
   const current = providers.find((entry) => entry.instanceId === selection?.instanceId);
-  if (!selection || current?.driver !== "claudeAgent") return null;
+  if (!selection || !current || !SUBSCRIPTION_DRIVERS.has(current.driver)) return null;
   const candidates = providers.flatMap((provider) => {
     if (
-      provider.driver !== "claudeAgent" ||
+      !SUBSCRIPTION_DRIVERS.has(provider.driver) ||
+      (input.sameDriver && provider.driver !== current.driver) ||
       !provider.enabled ||
       !provider.installed ||
       provider.auth.status === "unauthenticated" ||
@@ -162,9 +168,9 @@ export function preferSoonerExpiringClaudeInstance(input: {
     const windows = liveWindows(provider, now).filter(
       (window) => window.kind === "session" || window.kind === "weekly",
     );
-    if (windows.some((window) => window.usedPercent >= CLAUDE_NEAR_MAX_PERCENT)) return [];
+    if (windows.some((window) => window.usedPercent >= SUBSCRIPTION_NEAR_MAX_PERCENT)) return [];
     const weeklyResets = windows
-      .filter((window) => window.id === "seven_day")
+      .filter((window) => window.kind === "weekly")
       .map(resetMillis)
       .filter((at): at is number => at !== null);
     return [{ provider, resetsAt: weeklyResets.length > 0 ? Math.min(...weeklyResets) : Infinity }];
@@ -179,19 +185,21 @@ export function preferSoonerExpiringClaudeInstance(input: {
     ) ?? candidates.find((candidate) => candidate.resetsAt === soonest);
   if (!best || best.provider.instanceId === selection.instanceId) return null;
   const target = best.provider;
-  const sameModel = target.models.some(
-    (model) => model.slug === selection.model || model.aliases?.includes(selection.model),
-  );
-  const model = sameModel
-    ? selection.model
-    : (target.models.find((entry) => entry.isDefault && !entry.isCustom)?.slug ??
-      target.models.find((entry) => !entry.isCustom)?.slug);
-  if (!model) return null;
-  return {
-    instanceId: target.instanceId,
-    model,
-    ...(sameModel && selection.options ? { options: selection.options } : {}),
-  };
+  const offers = (model: string) =>
+    target.models.some((entry) => entry.slug === model || entry.aliases?.includes(model));
+  if (target.driver === current.driver && offers(selection.model)) {
+    return {
+      instanceId: target.instanceId,
+      model: selection.model,
+      ...(selection.options ? { options: selection.options } : {}),
+    };
+  }
+  const remembered = input.remembered?.[target.instanceId];
+  if (remembered && offers(remembered.model)) return remembered;
+  const model =
+    target.models.find((entry) => entry.isDefault && !entry.isCustom)?.slug ??
+    target.models.find((entry) => !entry.isCustom)?.slug;
+  return model ? { instanceId: target.instanceId, model } : null;
 }
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";
