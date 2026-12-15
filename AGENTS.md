@@ -8,7 +8,8 @@ You can think of T3 Code as an open source "bring-your-own-subscription" alterna
 
 These sections apply to this fork and take precedence over the upstream guidance below where they
 conflict (for example: upstream says "never make a PR unless asked" and "frontend verification only
-on request"; on this fork a finished feature always goes through the PR + test-deploy flow, and
+on request"; on this fork a finished change always goes through a PR that the agent merges itself (see
+"Finishing a feature"), and
 user-visible frontend changes get the integrated verification pass described in the repo's task
 completion rules).
 
@@ -192,9 +193,9 @@ the fork (upstream maintainers are notified of every PR). Pass `repository: Dani
 to the other `pull_request_*` tools. A PR on upstream is Dan's call and follows the preview-mirror
 path; the dotfiles hook `fork-pr-guard.sh` blocks it for Claude Code agents.
 
-## Finishing a feature: MANDATORY test-deploy + PR flow
+## Finishing a feature: PR, test deploy, merge
 
-When a feature or bugfix is complete in a `t3code/*` worktree, do NOT merge to `main`. Follow **[docs/test-deployments.md](docs/test-deployments.md)**: open a PR, deploy the branch to a test slot from the pool (`node scripts/test-deploy.ts --pr <url> --note "<desc>" --comment`; each slot has its own URL, `https://t3-test-<port>.gordonlabs.dev`, override with `T3_TEST_DEPLOY_URL_TEMPLATE`), and comment the test URL on the PR so the user can jump straight into the running instance. Prod (external `7443` / loopback `3773` / unit `t3code.service`) is only redeployed from `main` after the user approves the PR — and `t3code.service` is never restarted without explicit user approval in the conversation. The scripts refuse all prod targets; never work around the guard.
+When a feature or bugfix is complete in a `t3code/*` worktree, follow **[docs/test-deployments.md](docs/test-deployments.md)**: open a PR. For anything that changes runtime behaviour, first deploy the branch to a test slot from the pool to verify it (`node scripts/test-deploy.ts --pr <url> --note "<desc>" --comment`; each slot has its own URL, `https://t3-test-<port>.gordonlabs.dev`, override with `T3_TEST_DEPLOY_URL_TEMPLATE`), and comment the test URL on the PR. Then merge the PR yourself (`gh pr merge <pr> --repo DanielGGordon/t3code --squash --delete-branch`) unless there is a question only Dan can answer, and tear the slot down. Agents never redeploy prod (external `7443` / loopback `3773` / unit `t3code.service`): Dan runs `/redeploy` when he wants the merged change live, and `t3code.service` is never restarted without his explicit approval in the conversation. The scripts refuse all prod targets; never work around the guard.
 
 **`/redeploy` always waits for every other thread to be idle (2 minutes quiet) before restarting prod — never restart `t3code.service` while any thread has a queued or running turn, and never assume the user wants an immediate restart.** The only exception is the user explicitly invoking `/force-redeploy` (`.agents/skills/force-redeploy/SKILL.md`), which restarts regardless and then nudges every thread it cut off; never choose it on your own. The skill's script enforces this with no opt-out; see `.agents/skills/redeploy/SKILL.md`.
 
@@ -306,7 +307,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Pull requests
 
-- Never make a PR unless the developer explicitly asks you to do so.
+- Every finished change goes through a PR that you merge yourself (see Finishing a feature).
 - `origin` is not always GitHub. Check `git remote get-url origin` before your first forge command and use that forge's CLI and skill. See [Forge mirror](docs/operations/00_development.md#forge-mirror-optional).
 - Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
 - Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including ephemeral repro output or captures); `Tests kept: none` is normal when a fix does not clear the keep bar. End with the model and harness that did the work.
