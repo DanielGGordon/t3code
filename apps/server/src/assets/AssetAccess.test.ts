@@ -1841,7 +1841,7 @@ describe("AssetAccess", () => {
   );
 
   it.effect(
-    "keeps HTML attachments bucketed while minting fresh URLs for image retries and other assets",
+    "keeps immutable assets and unchanged media files on a bucketed URL, and mints fresh URLs for other assets",
     () =>
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
@@ -1860,7 +1860,8 @@ describe("AssetAccess", () => {
           attachmentId: htmlId,
           disposition: "inline",
         } as const;
-        const freshResources = [
+        const stableResources = [
+          htmlResource,
           { _tag: "attachment", attachmentId: pngId },
           {
             _tag: "tool-output-image",
@@ -1868,28 +1869,48 @@ describe("AssetAccess", () => {
             itemId: screenshotItem.id,
             index: 0,
           },
+        ] as const;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-media-root-" });
+        const mediaPath = path.join(root, "shot.png");
+        yield* fs.writeFile(mediaPath, screenshotPng);
+        const mediaResource = {
+          _tag: "media-file",
+          threadId: screenshotItem.threadId,
+          path: mediaPath,
+        } as const;
+        const freshResources = [
           { _tag: "native-app-icon", app: { _tag: "app-path", path: "/Applications/Cursor.app" } },
           { _tag: "environment-theme-background", themeId: "frieren" },
         ] as const;
 
         yield* TestClock.adjust("1 second");
-        const htmlFirst = yield* issueAssetUrl({ resource: htmlResource });
+        const stableFirst = yield* Effect.forEach(stableResources, (resource) =>
+          issueAssetUrl({ resource }),
+        );
+        const mediaFirst = yield* issueAssetUrl({ resource: mediaResource, workspaceRoot: root });
         const freshFirst = yield* Effect.forEach(freshResources, (resource) =>
           issueAssetUrl({ resource }),
         );
 
         yield* TestClock.adjust("5 seconds");
-        const htmlSecond = yield* issueAssetUrl({ resource: htmlResource });
+        const stableSecond = yield* Effect.forEach(stableResources, (resource) =>
+          issueAssetUrl({ resource }),
+        );
+        const mediaSecond = yield* issueAssetUrl({ resource: mediaResource, workspaceRoot: root });
+        yield* fs.writeFile(mediaPath, new Uint8Array([...screenshotPng, 0]));
+        const mediaEdited = yield* issueAssetUrl({ resource: mediaResource, workspaceRoot: root });
         const freshSecond = yield* Effect.forEach(freshResources, (resource) =>
           issueAssetUrl({ resource }),
         );
 
-        expect(htmlSecond).toEqual(htmlFirst);
+        expect(stableSecond).toEqual(stableFirst);
+        expect(mediaSecond).toEqual(mediaFirst);
+        expect(mediaEdited.relativeUrl).not.toBe(mediaFirst.relativeUrl);
         for (let index = 0; index < freshResources.length; index += 1) {
           expect(freshSecond[index]!.relativeUrl).not.toBe(freshFirst[index]!.relativeUrl);
           expect(freshSecond[index]!.expiresAt).toBe(freshFirst[index]!.expiresAt + 5_000);
         }
-      }).pipe(Effect.provide(layerTest)),
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("serves byte-backed assets with weak ETag, HEAD metadata, and 304 Not Modified", () =>
