@@ -78,7 +78,7 @@ export const ASSET_ROUTE_PREFIX = "/api/assets";
 
 const ASSET_TOKEN_TTL_MS = 60 * 60 * 1000;
 const PROJECT_FAVICON_TOKEN_BUCKET_MS = 30 * 60 * 1000;
-const HTML_ATTACHMENT_TOKEN_BUCKET_MS = 30 * 60 * 1000;
+const STABLE_URL_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const PROJECT_FAVICON_VERSION_PREFIX = "v";
 const PROJECT_FAVICON_ICNS_MIN_SIZE = 96;
 const INLINE_VIDEO_MIME_TYPE_PATTERN = /^video\/[\w!#$&^.+-]+$/i;
@@ -155,6 +155,8 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
     inode: Schema.String,
+    /** Changes with the file's bytes, so a stable-bucketed URL never serves an old copy. */
+    revision: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -510,6 +512,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         filePath: canonicalFile,
         ...(download ? { download: true } : {}),
         ...opened.identity,
+        revision: opened.fileRevision,
         expiresAt: input.expiresAt,
       },
       fileName: path.basename(canonicalFile),
@@ -999,10 +1002,15 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       PROJECT_FAVICON_TOKEN_BUCKET_MS;
     claims = { ...claims, expiresAt };
   }
-  if (claims.kind === "attachment" && claims.mimeType === "text/html") {
-    // Stable URLs let immutable HTML reloads hit the cache; image retries need fresh URLs.
-    expiresAt =
-      Math.ceil(expiresAt / HTML_ATTACHMENT_TOKEN_BUCKET_MS) * HTML_ATTACHMENT_TOKEN_BUCKET_MS;
+  if (
+    claims.kind === "attachment" ||
+    claims.kind === "tool-output-image" ||
+    (claims.kind === "media-file-exact" && claims.revision !== undefined)
+  ) {
+    // The bytes behind these cannot change unseen, so a stable URL lets a reload hit the browser
+    // cache instead of re-downloading over a slow link. A failed load keeps its URL until the
+    // bucket rolls over; the other assets keep fresh URLs.
+    expiresAt = Math.ceil(expiresAt / STABLE_URL_TOKEN_BUCKET_MS) * STABLE_URL_TOKEN_BUCKET_MS;
     claims = { ...claims, expiresAt };
   }
   const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
