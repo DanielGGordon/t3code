@@ -124,11 +124,20 @@ lost when upstream rewrote that test onto real auth; the code still passes the s
 
 ### Known baseline failures
 
-- **Node 26 APIs:** upstream pins Node 26 (`engines`), and this host runs Node 24.22. Tests that call
-  `node:sqlite` `statement.stat()` fail here. They are in `ProjectionStore.test.ts`, including the
-  older "reads a fixed SQL turn-item window" case.
-- **Host-dependent:** `AntigravityDriver.test.ts` "refreshes the selected executable…" puts the
-  host's `~/.local/bin` on PATH. It is identical to upstream.
+Each fails the same way on a pure `upstream/main` checkout on this host:
+
+- **Node 26 APIs:** upstream pins Node 26 (`engines`), and this host runs Node 24.22. Tests that
+  call `node:sqlite` `statement.stat()` fail here; they are in `ProjectionStore.test.ts`,
+  including the older "reads a fixed SQL turn-item window" case.
+- **Host-dependent:** `AntigravityDriver` and `AntigravityRuntimeHealth` put the host's real
+  `agy` on PATH. Also `ServerBrowser` (recording stop), `ServerBrowserPage` (cursor glide),
+  `GitVcsDriver` (partial clone remote) and `Orchestrator.control-reads` (delegation).
+- **Shared:** `threadLinks` and `thirdPartyLicenses`.
+- **Web:** `FilePreviewPanel.browser` "hands panel focus to the file's editor" is flaky (it passes
+  alone).
+- **Not baseline, fixed:** new upstream tests that assumed upstream behaviour now follow the fork:
+  - `relayTracing.test.ts` expects telemetry to be opt-in;
+  - `FeedbackReport` lists the fork's CLI commands as feedback subjects.
 
 ## 2026-12-06 — True merge of upstream through `dc6505f09` (2026-12-06)
 

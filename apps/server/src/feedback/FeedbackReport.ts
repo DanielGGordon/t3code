@@ -223,6 +223,17 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 connect request cancel",
   "t3 connect status",
   "t3 connect unlink",
+  // Fork commands.
+  "t3 import",
+  "t3 import claude",
+  "t3 import sync",
+  "t3 session",
+  "t3 session audit",
+  "t3 session reset",
+  "t3 notice",
+  "t3 nudge",
+  "t3 freeze",
+  "t3 thaw",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;
