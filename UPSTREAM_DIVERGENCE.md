@@ -99,6 +99,9 @@ nothing.
   out, and upstream's stop shortcut is passed to the fork's buttons.
 - **Right panel:** `openFile(ref, path, line?, tabMode = "kept", cwd?)` and `keepFile(ref, path,
   cwd?)`; FilePreviewPanel keeps a preview tab itself on edit.
+- **Device shutdown by name:** the fork's "shut down a named device this thread never opened"
+  fallback in `DeviceService.close` skips an ambiguous pool alias the thread did open (upstream's
+  "unless two leases share it" rule leaves both leases).
 - **Terminal paste:** plain Ctrl+V still pastes on Linux (fork); Ctrl+Alt+V goes to the program.
 - **Thread menu:** upstream's shorter menu was taken; the touch-only "Open pull request" and
   "Dismiss wake" entries stay.
