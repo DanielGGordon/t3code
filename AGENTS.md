@@ -159,6 +159,10 @@ token. Contract and setup: [`docs/user/notifications-api.md`](docs/user/notifica
 
 ## Upstream sync PRs: NEVER squash-merge
 
+Run syncs with the `upstream-sync` skill (`.agents/skills/upstream-sync/`): merge, resolve,
+verify, screenshot, PR, merge commit, `/redeploy`. Two scheduled tasks run it every third day at
+2am Central.
+
 Sync PRs (`merge: upstream through <sha>`) must land as a **merge commit** or a
 fast-forward push (`git push origin HEAD:refs/heads/main`). Never squash-merge,
 never rebase-merge, never `git revert -m 1`.
