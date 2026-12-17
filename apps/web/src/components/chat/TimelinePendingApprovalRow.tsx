@@ -9,118 +9,62 @@ import { ShieldIcon } from "lucide-react";
 import { memo, use } from "react";
 import { useTouchLayout } from "../../hooks/useTouchLayout";
 import { type PendingApproval } from "../../session-logic";
+import { cn } from "~/lib/utils";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
-import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
-import { WorkLogRow } from "./WorkLog";
 
 const APPROVAL_PRESENTATION = {
   command: {
-    icon: "terminal",
     label: msg("Command approval"),
     detailLabel: msg({ context: "noun, shell command awaiting approval" })`Command`,
   },
-  "file-change": {
-    icon: "square-pen",
-    label: msg("File change approval"),
-    detailLabel: msg("File change"),
-  },
-  "file-read": { icon: "eye", label: msg("File read approval"), detailLabel: msg("File to read") },
-  permission: {
-    icon: "wrench",
-    label: msg("App permission approval"),
-    detailLabel: msg("Permission request"),
-  },
-  "mcp-elicitation": {
-    icon: "hammer",
-    label: msg("App access approval"),
-    detailLabel: msg("App access request"),
-  },
-} satisfies Record<
-  PendingApproval["requestKind"],
-  { icon: WorkEntryIconName; label: string; detailLabel: string | Msg }
->;
+  "file-change": { label: msg("File change approval"), detailLabel: msg("File change") },
+  "file-read": { label: msg("File read approval"), detailLabel: msg("File to read") },
+  permission: { label: msg("App permission approval"), detailLabel: msg("Permission request") },
+  "mcp-elicitation": { label: msg("App access approval"), detailLabel: msg("App access request") },
+} satisfies Record<PendingApproval["requestKind"], { label: string; detailLabel: string | Msg }>;
 
+/** A pending approval as one card: what is asked, the request itself, then the answers. */
 export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalRow({
   approval,
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval } = use(TimelineRowCtx);
+  const { respondingRequestIds, canOperateThread, onRespondToApproval, activeThreadEnvironmentId } =
+    use(TimelineRowCtx);
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = approval;
   const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : presentation.label;
   const canRespond = approval.responseCapability === "live";
-  // Touch layout: a big approve on the driver's side and decline far from it, on their own row.
+  // Fork: touch layout puts a big approve on the driver's side and decline far from it.
   const touchLayout = useTouchLayout();
   return (
-    <WorkLogRow
+    <div
       role="group"
       aria-label={m(label)}
       data-v2-item-type="approval_request"
-      wrapLabel
-      icon={
-        <ToolActivityIconView
-          icon={undefined}
-          fallbackName={pushHooks ? "terminal" : presentation.icon}
-          className="block size-4 shrink-0 stroke-2 text-icon-muted"
-          muted
-        />
-      }
-      label={
-        pushHooks ? (
-          <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
-            {m(PUSH_HOOKS_APPROVAL_QUESTION)}
-          </span>
-        ) : (
-          <ApprovalText
-            text={approval.detail || m(presentation.label)}
-            label={m(presentation.detailLabel)}
-            className="touch:max-h-56 touch:text-sm touch:leading-6"
-          />
-        )
-      }
+      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 text-xs touch:text-sm"
     >
-      <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs touch:gap-2 touch:text-sm">
-        {pushHooks ? <PushHooksApprovalDetails pushHooks={pushHooks} /> : null}
-        {approval.appName ? (
-          <span className="text-muted-foreground wrap-anywhere">{approval.appName}</span>
-        ) : null}
-        {approval.reason ? (
-          <span className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</span>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {canRespond ? (
-            <>
-              <span className="inline-flex items-center gap-1 text-warning">
-                <ShieldIcon aria-hidden className="size-3 shrink-0" />
-                <T>Waiting for approval</T>
-              </span>
-              {onRespondToApproval && !touchLayout ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <ComposerPendingApprovalActions
-                    requestId={approval.requestId}
-                    disabled={!canOperateThread}
-                    isResponding={respondingRequestIds.includes(approval.requestId)}
-                    canRespond={canRespond}
-                    options={approval.options}
-                    onRespondToApproval={onRespondToApproval}
-                  />
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <span className="text-warning">
-              <T>Provider process is gone. Interrupt or restart the run to respond.</T>
+      <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <ShieldIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
+              {m(label)}
             </span>
-          )}
-          {approval.fullAccessOverride ? (
+            {approval.appName ? (
+              <span className="min-w-0 truncate text-muted-foreground">{approval.appName}</span>
+            ) : null}
+          </div>
+        </div>
+        {approval.fullAccessOverride ? (
+          <span className="ms-auto">
             <Popover>
               <PopoverTrigger openOnHover render={<InlineButton tone="muted" />}>
                 {m(FULL_ACCESS_OVERRIDE_QUESTION)}
@@ -134,22 +78,51 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
                 {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}
               </PopoverPopup>
             </Popover>
-          ) : null}
-        </div>
-        {canRespond && onRespondToApproval && touchLayout ? (
-          <div className="pt-1">
+          </span>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
+        {pushHooks ? (
+          <>
+            <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
+              {m(PUSH_HOOKS_APPROVAL_QUESTION)}
+            </span>
+            <PushHooksApprovalDetails pushHooks={pushHooks} />
+          </>
+        ) : (
+          <ApprovalText
+            text={approval.detail || m(presentation.label)}
+            label={m(presentation.detailLabel)}
+            className={cn(
+              approval.requestKind !== "command" && "font-sans text-muted-foreground",
+              "touch:max-h-56 touch:text-sm touch:leading-6",
+            )}
+          />
+        )}
+      </div>
+      {approval.reason ? (
+        <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
+      ) : null}
+      {canRespond ? (
+        onRespondToApproval ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <ComposerPendingApprovalActions
+              environmentId={activeThreadEnvironmentId}
               requestId={approval.requestId}
               disabled={!canOperateThread}
               isResponding={respondingRequestIds.includes(approval.requestId)}
               canRespond={canRespond}
               options={approval.options}
-              touchLayout
+              touchLayout={touchLayout}
               onRespondToApproval={onRespondToApproval}
             />
           </div>
-        ) : null}
-      </div>
-    </WorkLogRow>
+        ) : null
+      ) : (
+        <p className="text-warning-foreground">
+          <T>Provider process is gone. Interrupt or restart the run to respond.</T>
+        </p>
+      )}
+    </div>
   );
 });

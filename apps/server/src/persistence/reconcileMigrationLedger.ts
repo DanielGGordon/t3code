@@ -11,31 +11,36 @@ import * as SqlClient from "effect/sql/SqlClient";
 export type CanonicalMigration<E = never> = readonly [
   id: number,
   name: string,
-  migration: Effect.Effect<unknown, E, SqlClient.SqlClient>,
+  load: () => Promise<{ readonly default: Effect.Effect<unknown, E, SqlClient.SqlClient> }>,
 ];
+
+/** Load a lazily imported migration module and run its default export. */
+export const runCanonicalMigration = <E>(load: CanonicalMigration<E>[2]) =>
+  Effect.promise(load).pipe(Effect.flatMap((module) => module.default));
 
 interface LedgerRow {
   readonly migration_id: number;
   readonly name: string;
 }
 
-interface LedgerPlan<E> {
+interface LedgerPlan {
   /** Known rows recorded under a different id than this build's. */
   readonly renumber: ReadonlyArray<{
     readonly from: number;
     readonly to: number;
     readonly name: string;
   }>;
-  /** Canonical migrations missing from the ledger at or below its (renumbered) max id. */
-  readonly gaps: ReadonlyArray<CanonicalMigration<E>>;
+  /** Canonical migration ids missing from the ledger at or below its (renumbered) max id. */
+  readonly gapIds: ReadonlyArray<number>;
 }
 
 const badState = (message: string) => new Migrator.MigrationError({ kind: "BadState", message });
 
-const planLedger = Effect.fn("reconcileMigrationLedger.planLedger")(function* <E>(
-  canonical: ReadonlyArray<CanonicalMigration<E>>,
+/** Pure plan of the reconcile; a string is the reason it refuses the ledger. */
+function planLedgerRows(
+  canonical: ReadonlyArray<readonly [id: number, name: string, ...rest: ReadonlyArray<unknown>]>,
   rows: ReadonlyArray<LedgerRow>,
-) {
+): LedgerPlan | string {
   const idByName = new Map(canonical.map(([id, name]) => [name, id] as const));
   const lastCanonicalId = Math.max(0, ...canonical.map(([id]) => id));
 
@@ -46,11 +51,9 @@ const planLedger = Effect.fn("reconcileMigrationLedger.planLedger")(function* <E
     return duplicate;
   });
   if (duplicates.length > 0) {
-    return yield* badState(
-      `Migration ledger records the same migration name under several ids (${duplicates
-        .map((row) => `${row.migration_id}:${row.name}`)
-        .join(", ")}); cannot reconcile it by name. Inspect effect_sql_migrations by hand.`,
-    );
+    return `Migration ledger records the same migration name under several ids (${duplicates
+      .map((row) => `${row.migration_id}:${row.name}`)
+      .join(", ")}); cannot reconcile it by name. Inspect effect_sql_migrations by hand.`;
   }
 
   const unknown = rows.filter((row) => !idByName.has(row.name));
@@ -64,22 +67,61 @@ const planLedger = Effect.fn("reconcileMigrationLedger.planLedger")(function* <E
   const beyondBuild = unknown.filter((row) => row.migration_id > lastCanonicalId);
   if (beyondBuild.length > 0 || (renumber.length > 0 && unknown.length > 0)) {
     const offending = beyondBuild.length > 0 ? beyondBuild : unknown;
-    return yield* badState(
+    return (
       `Database migration ledger contains migrations unknown to this build (${offending
         .map((row) => `${row.migration_id}:${row.name}`)
         .join(", ")}). It was migrated by a newer or foreign T3 Code build; refusing to ` +
-        `reconcile it by name. Run a build that knows these migrations, or restore a ` +
-        `database written by this fork.`,
+      `reconcile it by name. Run a build that knows these migrations, or restore a ` +
+      `database written by this fork.`
     );
   }
 
   // Ids after renumbering; unknown (site-local) rows keep consuming their id.
   const recordedIds = new Set(rows.map((row) => idByName.get(row.name) ?? row.migration_id));
   const maxRecordedId = Math.max(0, ...recordedIds);
-  const gaps = canonical
-    .filter(([id]) => id <= maxRecordedId && !recordedIds.has(id))
-    .sort(([a], [b]) => a - b);
-  return { renumber, gaps } satisfies LedgerPlan<E>;
+  const gapIds = canonical
+    .map(([id]) => id)
+    .filter((id) => id <= maxRecordedId && !recordedIds.has(id))
+    .sort((a, b) => a - b);
+  return { renumber, gapIds };
+}
+
+/**
+ * The ledger as `reconcileMigrationLedger` would leave it, for read-only checks that run before it
+ * (startup, track switches, the service preflight). `reason` when the reconcile would refuse it.
+ */
+export function reconciledLedgerHistory(
+  canonical: ReadonlyArray<readonly [id: number, name: string]>,
+  history: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+):
+  | { readonly history: ReadonlyArray<{ readonly id: number; readonly name: string }> }
+  | {
+      readonly reason: string;
+    } {
+  const plan = planLedgerRows(
+    canonical,
+    history.map(({ id, name }) => ({ migration_id: id, name })),
+  );
+  if (typeof plan === "string") return { reason: plan };
+  if (plan.renumber.length === 0 && plan.gapIds.length === 0) return { history };
+  const idByName = new Map(canonical.map(([id, name]) => [name, id] as const));
+  const nameById = new Map(canonical.map(([id, name]) => [id, name] as const));
+  return {
+    history: [
+      ...history.map(({ id, name }) => ({ id: idByName.get(name) ?? id, name })),
+      ...plan.gapIds.map((id) => ({ id, name: nameById.get(id)! })),
+    ].sort((a, b) => a.id - b.id),
+  };
+}
+
+const planLedger = Effect.fn("reconcileMigrationLedger.planLedger")(function* <E>(
+  canonical: ReadonlyArray<CanonicalMigration<E>>,
+  rows: ReadonlyArray<LedgerRow>,
+) {
+  const plan = planLedgerRows(canonical, rows);
+  if (typeof plan === "string") return yield* badState(plan);
+  const byId = new Map(canonical.map((entry) => [entry[0], entry] as const));
+  return { renumber: plan.renumber, gaps: plan.gapIds.map((id) => byId.get(id)!) };
 });
 
 const ledgerExists = Effect.gen(function* () {
@@ -122,8 +164,8 @@ export const reconcileMigrationLedger = Effect.fn("reconcileMigrationLedger")(fu
       }
       yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id WHERE migration_id < 0`;
 
-      for (const [id, name, migration] of plan.gaps) {
-        yield* migration.pipe(
+      for (const [id, name, load] of plan.gaps) {
+        yield* runCanonicalMigration(load).pipe(
           Effect.mapError(
             (cause) =>
               new Migrator.MigrationError({

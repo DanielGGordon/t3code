@@ -31,6 +31,114 @@ already made, and so anyone reading the fork understands how it diverges.
 
 ---
 
+## 2026-12-17 — True merge of upstream through `803b640bf` (2026-12-17)
+
+3,792 upstream commits since `dc6505f09`. This was the first sync done by the `upstream-sync`
+skill (`.agents/skills/upstream-sync/`), with conflicts split across four parallel subagents. It
+was reviewed for web and server only; mobile and the Windows desktop app came in as-is.
+Web-facing highlights:
+
+- threads: thread groups across projects and machines (icon, color, tint, pinning), Ctrl+Tab
+  between recent threads, open a thread at your last message (opt-in), and dragging a thread onto
+  a project to move it;
+- thread pop-outs open files, diffs and the terminal in their own window;
+- Git actions hidden by default, and a push can be stopped;
+- GitHub artifacts next to PR changes, approving a PR from its header, and PR stacks merged in
+  one call;
+- terminal find (Cmd+F), quoting selected file lines into the composer, and expanding local skills
+  with a colon;
+- per-account quota and reset times, and usage limits in thread details;
+- question options as numbered rows, a pending approval as one card;
+- zero-token gate scripts for scheduled tasks;
+- Home Screen widgets made by agents;
+- voice and dictation reworks;
+- GPT-6.3 Astra as the Codex default.
+
+113 files conflicted (7 modify/delete, all upstream test deletions or moves). Three mobile files
+were taken from upstream.
+
+### Migration numbering (offset +4 continues)
+
+Upstream's 134 `RefreshLinkLabelSearchText` … 160 `ProjectSettledThreadsIndex` (27 new) run at
+fork ids **138–164**; `BUILD_MIGRATION_HEAD` is 164. Upstream rebuilt `Migrations.ts`:
+
+- Entries are now lazy `() => import(...)`.
+- An up-front `checkMigrationHistory` compares the ledger with the manifest before migrating (it
+  also backs the service preflight and `checkDatabaseFile`).
+
+On the fork that check first **simulates** upstream's preview reconcile and then the fork's
+name-aware reconcile (`reconciledLedgerHistory` in `reconcileMigrationLedger.ts`, whose planner
+is now pure). Without that, upstream's check would refuse production's historical stock-numbered
+ledger before the fork reconcile could renumber it. Upstream's slow-migration list keeps upstream
+ids and is mapped to fork ids by a helper, so later syncs can take it as-is.
+`scripts/build-npm-launcher.ts` reads ids with a regex that now matches the lazy entries.
+Rehearsed on a copy of prod's `statev2.sqlite`: 137 → 164 in 12.5 s, and a second run did
+nothing.
+
+### Resolutions worth knowing
+
+- **Keep-alive compaction:** upstream's new recheck drops an idle `/compact` that its own
+  idle-compaction rules reject; keep-alive commands are exempt (they are validated against the
+  keep-alive schedule just before).
+- **Disk hold:** provided in `server.ts` instead of the shared production layer, because its
+  startup disk check sleeps under the test clock and hung upstream's full-stack
+  `AgentContextBudget.test.ts`. Tests built on the production layer get no hold.
+- **CLI:** upstream loads CLI commands lazily; the fork's `import`, `session`, `notice`, `nudge`,
+  `freeze` and `thaw` are registered the same way.
+- **Server notice:** lifecycle state moved to client-runtime `environmentServers.ts`; the fork's
+  `notice` rides it.
+- **Tile-wall prefetch (#138):** rebuilt as `EnvironmentThreads.prefetch(ref)`. Its test moved
+  into `stories/ThreadSync.story.ts`.
+- **`useThreadShells` / `useThreadShellsForProjectRefs`:** the auto-merge dropped them from
+  `apps/web/src/state/entities.ts`, and they were restored (the tile wall, cache-expiry banners
+  and restart banner use them).
+- **Project picker:** the fork's picker stays. Upstream's new virtualized
+  `sidebar/SidebarProjectScopeMenu.tsx` is unused, and its "virtualizes a large projects menu"
+  test in `Sidebar.browser.test.tsx` is `it.skip`ped.
+- **Composer:** the footer stays the fork's; upstream's speech controls and setup dialog are left
+  out, and upstream's stop shortcut is passed to the fork's buttons.
+- **Right panel:** `openFile(ref, path, line?, tabMode = "kept", cwd?)` and `keepFile(ref, path,
+  cwd?)`; FilePreviewPanel keeps a preview tab itself on edit.
+- **Device shutdown by name:** the fork's "shut down a named device this thread never opened"
+  fallback in `DeviceService.close` skips an ambiguous pool alias the thread did open (upstream's
+  "unless two leases share it" rule leaves both leases).
+- **Terminal paste:** plain Ctrl+V still pastes on Linux (fork); Ctrl+Alt+V goes to the program.
+- **Thread menu:** upstream's shorter menu was taken; the touch-only "Open pull request" and
+  "Dismiss wake" entries stay.
+- **Titles:** upstream's title style rules with the fork's 40-character, word-boundary cut
+  (grapheme-safe now).
+- **Agent context budget:** re-measured 6495 / 8286 / 66038 (the fork's tools add 738 bytes over
+  upstream's MCP list).
+- **Telemetry policy re-checked:** `enabledByDefault = false` and `telemetry.value === true` hold.
+
+### Tests dropped with upstream's deletion
+
+`ClaudeAdapterV2.test.ts`, `ProjectSettingsUpgrade.integration`, `ProviderTurnControlService`,
+`SteeringCompletion.integration`, `serverRuntimeStartup.autoPull`, and client-runtime
+`threads-atoms`. The fork cases worth keeping were moved: missing-transcript resume and per-turn
+cost into `ClaudeAdapter.test.ts`, the sooner-subscription delegation into
+`OrchestratorMcpService.test.ts`, and the tile-wall prefetch into `ThreadSync.story.ts`. The
+harness moved to `apps/server/testkit/ProviderReplayHarness.ts` and keeps the fork's
+`serverSettingsLayer` option. The preview-tunnel "lapsed second factor closes it" assertion was
+lost when upstream rewrote that test onto real auth; the code still passes the session.
+
+### Known baseline failures
+
+Each fails the same way on a pure `upstream/main` checkout on this host:
+
+- **Node 26 APIs:** upstream pins Node 26 (`engines`), and this host runs Node 24.22. Tests that
+  call `node:sqlite` `statement.stat()` fail here; they are in `ProjectionStore.test.ts`,
+  including the older "reads a fixed SQL turn-item window" case.
+- **Host-dependent:** `AntigravityDriver` and `AntigravityRuntimeHealth` put the host's real
+  `agy` on PATH. Also `ServerBrowser` (recording stop), `ServerBrowserPage` (cursor glide),
+  `GitVcsDriver` (partial clone remote) and `Orchestrator.control-reads` (delegation).
+- **Shared:** `threadLinks` and `thirdPartyLicenses`.
+- **Web:** `FilePreviewPanel.browser` "hands panel focus to the file's editor" is flaky (it passes
+  alone).
+- **Not baseline, fixed:** new upstream tests that assumed upstream behaviour now follow the fork:
+  - `relayTracing.test.ts` expects telemetry to be opt-in;
+  - `FeedbackReport` lists the fork's CLI commands as feedback subjects.
+
 ## 2026-12-06 — True merge of upstream through `dc6505f09` (2026-12-06)
 
 1,028 upstream commits since `8e1ae4e45`. Reviewed for the web client only; mobile and the

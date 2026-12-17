@@ -1,13 +1,11 @@
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { AuthSettingsWriteScope, codexMcpToolApprovalKey } from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
+import { AppText as Text } from "../../components/ui/AppText";
 import {
-  CACHE_KEEP_ALIVE_MAX_PINGS,
-  CACHE_KEEP_ALIVE_MIN_PINGS,
   type ResponseStreamingMode,
   type ServerSettings,
   type ServerSettingsPatch,
@@ -16,12 +14,8 @@ import {
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectScopedServerSettingKey,
 } from "@t3tools/contracts";
-import {
-  CACHE_KEEP_ALIVE_BREAK_EVEN_PINGS,
-  CACHE_KEEP_ALIVE_COST_WARNING,
-} from "@t3tools/shared/cacheKeepAlive";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -33,6 +27,7 @@ import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilt
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { IssueTrackerSection } from "./components/IssueTrackerSection";
@@ -50,7 +45,13 @@ import {
 } from "./settings-scoped-server";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
-import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
+import {
+  T3_TOOLS_TITLE,
+  alwaysAllowedCount,
+  projectToolApprovals,
+  revokeToolApprovalWrites,
+  supportsSharedSettingsSync,
+} from "@t3tools/client-runtime/state/shared-settings";
 
 type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 
@@ -226,6 +227,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     reference === null ||
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
   const writeSettings = useSettingsWriter();
+  const [approvalsOpen, setApprovalsOpen] = useState(false);
+  const rememberedApprovals =
+    props.page === "threads" ? projectToolApprovals(targets, projectGroups) : [];
   const write = (patch: ServerSettingsPatch) => {
     if (writeInFlight.current) {
       const queued = queuedPatch.current;
@@ -298,19 +302,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       !PROJECT_SCOPED_SERVER_SETTING_KEYS.includes(
         key as (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number],
       ));
-  const supportsPingBudget = targets.every(
-    (target) =>
-      target.environment.serverConfig.environment.capabilities.threadCacheKeepAliveMaxPings ===
-      true,
-  );
-  const showPingCostWarning = displayTargets.some(
-    (target) => target.settings.cacheKeepAliveMaxPings >= CACHE_KEEP_ALIVE_BREAK_EVEN_PINGS,
-  );
-  const pingBudgetStatus = !supportsPingBudget
-    ? "An older selected environment cannot change the ping budget."
-    : showPingCostWarning
-      ? CACHE_KEEP_ALIVE_COST_WARNING
-      : undefined;
 
   return (
     <SettingsScreen title={m(PAGE_TITLES[props.page])} menus={[environmentMenu]}>
@@ -426,26 +417,99 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
                 </SettingsSection>
-                <AutoSettleSettingsRows
-                  write={write}
-                  pending={pendingWrites > 0}
-                  usageLimitRows={
-                    !projectSelected ? (
-                      <CacheKeepAlivePingsInput
-                        value={uniform("cacheKeepAliveMaxPings")}
-                        disabled={!supportsPingBudget || disabledFor("cacheKeepAliveMaxPings")}
-                        description={managedSubtitle(
-                          "cacheKeepAliveMaxPings",
-                          "About one ping per hour while you're away. Default 8.",
-                        )}
-                        status={pingBudgetStatus}
-                        onCommit={(cacheKeepAliveMaxPings) => {
-                          if (supportsPingBudget) write({ cacheKeepAliveMaxPings });
-                        }}
+                <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                {rememberedApprovals.length > 0 ? (
+                  <SettingsSection>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: approvalsOpen }}
+                      accessibilityLabel={[
+                        m(T3_TOOLS_TITLE),
+                        m(alwaysAllowedCount(rememberedApprovals.length)),
+                      ].join(", ")}
+                      className="min-h-14 flex-row items-center gap-3 px-4 py-3 active:opacity-60"
+                      onPress={() => setApprovalsOpen(!approvalsOpen)}
+                    >
+                      <SymbolView
+                        name="wrench.and.screwdriver"
+                        size={22}
+                        tintColorClassName="accent-icon"
                       />
-                    ) : null
-                  }
-                />
+                      <Text textRole="body" className="flex-1 text-foreground">
+                        {m(T3_TOOLS_TITLE)}
+                      </Text>
+                      <Text
+                        textRole="footnote"
+                        className="max-w-[40%] text-right text-foreground-muted"
+                      >
+                        {m(alwaysAllowedCount(rememberedApprovals.length))}
+                      </Text>
+                      <SymbolView
+                        name={approvalsOpen ? "chevron.down" : "chevron.right"}
+                        size={16}
+                        tintColorClassName="accent-chevron"
+                      />
+                    </Pressable>
+                    {approvalsOpen ? (
+                      <>
+                        {rememberedApprovals.map((entry) => {
+                          const { approval, environmentId, detail } = entry;
+                          const disabled = !writableEnvironments.has(environmentId);
+                          return (
+                            <View
+                              key={JSON.stringify([
+                                environmentId,
+                                codexMcpToolApprovalKey(approval),
+                              ])}
+                              className="min-h-16 flex-row items-center gap-2 border-t border-border-subtle ps-4 pe-1"
+                            >
+                              <View className="min-w-0 flex-1 gap-1 py-3">
+                                <Text textRole="body" className="text-foreground">
+                                  {approval.tool}
+                                </Text>
+                                <Text textRole="footnote" className="text-foreground-muted">
+                                  {detail}
+                                </Text>
+                              </View>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`${gt`Revoke approval for ${{ tool: approval.tool }}`} · ${detail}`}
+                                className="min-h-[48px] justify-center px-3 active:opacity-60 disabled:opacity-45"
+                                disabled={disabled}
+                                onPress={() =>
+                                  void writeSettings(targets, revokeToolApprovalWrites([entry]))
+                                }
+                              >
+                                <Text className="text-sm font-t3-medium text-primary-text">{gt`Revoke`}</Text>
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={gt`Reset all`}
+                          className="min-h-[48px] items-center justify-center border-t border-border-subtle px-4 active:opacity-60 disabled:opacity-45"
+                          disabled={
+                            !rememberedApprovals.every(({ environmentId }) =>
+                              writableEnvironments.has(environmentId),
+                            )
+                          }
+                          onPress={() =>
+                            void writeSettings(
+                              targets,
+                              revokeToolApprovalWrites(rememberedApprovals),
+                            )
+                          }
+                        >
+                          <Text
+                            textRole="body"
+                            className="text-danger-foreground"
+                          >{gt`Reset all`}</Text>
+                        </Pressable>
+                      </>
+                    ) : null}
+                  </SettingsSection>
+                ) : null}
               </>
             ) : null}
 
@@ -645,49 +709,6 @@ function MixedValuesLabel(props: { readonly projectSelected: boolean }) {
     >
       <T>Mixed</T>
     </Text>
-  );
-}
-
-function CacheKeepAlivePingsInput(props: {
-  readonly value: number | null;
-  readonly disabled: boolean;
-  readonly description: string;
-  readonly status: string | undefined;
-  readonly onCommit: (value: number) => void;
-}) {
-  const [revision, setRevision] = useState(0);
-  return (
-    <View className="gap-2 px-4 py-3">
-      <View className="flex-row items-center gap-3">
-        <View className="flex-1 gap-1">
-          <Text>Cache keep-alive pings</Text>
-          <Text className="text-sm text-foreground-muted">{props.description}</Text>
-        </View>
-        <AppTextInput
-          key={`${props.value}:${revision}`}
-          accessibilityLabel="Cache keep-alive pings"
-          className="min-w-16 rounded-xl bg-subtle px-3 py-2 text-foreground"
-          defaultValue={props.value?.toString() ?? ""}
-          editable={!props.disabled}
-          keyboardType="number-pad"
-          placeholder={props.value === null ? "Mixed" : undefined}
-          returnKeyType="done"
-          onEndEditing={({ nativeEvent }) => {
-            const value = Number(nativeEvent.text.trim());
-            setRevision((current) => current + 1);
-            if (
-              Number.isInteger(value) &&
-              value >= CACHE_KEEP_ALIVE_MIN_PINGS &&
-              value <= CACHE_KEEP_ALIVE_MAX_PINGS &&
-              value !== props.value
-            ) {
-              props.onCommit(value);
-            }
-          }}
-        />
-      </View>
-      {props.status ? <Text className="text-sm text-orange-500">{props.status}</Text> : null}
-    </View>
   );
 }
 

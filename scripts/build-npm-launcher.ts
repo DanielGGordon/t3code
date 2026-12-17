@@ -55,7 +55,7 @@ export const latestServerMigrationId = Effect.fn("latestServerMigrationId")(func
       new URL("../apps/server/src/persistence/Migrations.ts", import.meta.url),
     ),
   );
-  const ids = Array.from(registry.matchAll(/^\s*\[(\d+), "\w+", Migration\d+\],$/gm), (match) =>
+  const ids = Array.from(registry.matchAll(/\[\s*(\d+),\s*"\w+",\s*\(\) => import\(/g), (match) =>
     Number(match[1]),
   );
   return Math.max(0, ...ids);

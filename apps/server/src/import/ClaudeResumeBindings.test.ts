@@ -16,9 +16,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
-import { deriveProviderThread } from "@t3tools/provider-core/server/IdAllocator";
+import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { providerThreadHasImportedNativeHistory } from "../orchestration-v2/ProviderTurnStartService.ts";
 import { formatAuditReport } from "../cli/session.ts";
@@ -202,7 +202,7 @@ describe("ClaudeResumeBindings", () => {
         status: "ready",
         cwd: "/tmp",
         model: "claude-sonnet-4-6",
-        capabilities: ClaudeProviderCapabilitiesV2,
+        capabilities: ClaudeProviderCapabilities,
         createdAt: at,
         updatedAt: at,
         lastError: null,
@@ -322,7 +322,7 @@ describe("ClaudeResumeBindings", () => {
       const records = yield* projections.getThreadRecords(ThreadId.make("claude-import-legacy"), [
         "providerThreads",
       ]);
-      const expectedId = deriveProviderThread({
+      const expectedId = deriveIds.providerThread({
         driver: CLAUDE_DRIVER,
         nativeThreadId: LEGACY_SESSION,
       });

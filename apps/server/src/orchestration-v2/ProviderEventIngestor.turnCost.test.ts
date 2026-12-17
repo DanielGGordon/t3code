@@ -64,7 +64,7 @@ const layerIngestor = (estimator: TurnCostEstimator.TurnCostEstimatorShape) =>
         ),
       ),
     ),
-  );
+  ).pipe(Layer.provide(NodeCrypto.layer));
 
 const normalizeTurn = (turnTokenUsage: TurnTokenUsage, status: "completed" | "running") =>
   Effect.gen(function* () {

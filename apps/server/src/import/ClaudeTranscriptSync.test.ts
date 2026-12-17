@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
-import { deriveProviderThread } from "@t3tools/provider-core/server/IdAllocator";
+import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { providerThreadHasImportedNativeHistory } from "../orchestration-v2/ProviderTurnStartService.ts";
 import {
@@ -166,7 +166,7 @@ describe("ClaudeTranscriptSync", () => {
       assert.isDefined(active);
       assert.strictEqual(
         active!.id,
-        deriveProviderThread({ driver: CLAUDE_DRIVER, nativeThreadId: SESSION_A }),
+        deriveIds.providerThread({ driver: CLAUDE_DRIVER, nativeThreadId: SESSION_A }),
       );
       assert.deepStrictEqual(active!.nativeThreadRef, {
         driver: CLAUDE_DRIVER,
@@ -417,7 +417,7 @@ describe("ClaudeTranscriptSync", () => {
       const records = yield* projections.getThreadRecords(threadId, ["providerThreads"]);
       assert.strictEqual(
         records.thread.activeProviderThreadId,
-        deriveProviderThread({ driver: CLAUDE_DRIVER, nativeThreadId: SESSION_A }),
+        deriveIds.providerThread({ driver: CLAUDE_DRIVER, nativeThreadId: SESSION_A }),
       );
       assert.isTrue(providerThreadHasImportedNativeHistory(records.providerThreads[0]!));
     }).pipe(Effect.provide(layer));
