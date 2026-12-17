@@ -1,6 +1,7 @@
 // Fork: imported native history must be resumed, not re-created. A provider thread with a strong
 // `nativeThreadRef` and no T3 turns must open the session with `resume:`; `sessionId:` would fail
 // with "already in use" or silently fork history.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -23,21 +24,21 @@ import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapterSupport.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "./Orchestrator.ts";
 import {
   ProviderAdapterProtocolError,
-  type ProviderAdapterV2Event,
-  type ProviderAdapterV2SessionRuntime,
-  type ProviderAdapterV2,
+  type ProviderAdapterEvent,
+  type ProviderAdapterSessionRuntime,
+  type ProviderAdapter,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { providerThreadHasImportedNativeHistory } from "./ProviderTurnStartService.ts";
-import { CLAUDE_MODEL_SELECTION } from "./testkit/fixtures/shared.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { CLAUDE_MODEL_SELECTION } from "../../testkit/fixtures/shared.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
@@ -52,17 +53,17 @@ interface CapturedTurn {
 function makeCapturingClaudeAdapter(input: {
   readonly modelSelection: ModelSelection;
   readonly capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>;
-}): ProviderAdapterV2["Service"] {
+}): ProviderAdapter["Service"] {
   const unimplemented = (detail: string) =>
     Effect.fail(new ProviderAdapterProtocolError({ driver: CLAUDE_DRIVER, detail }));
   return {
     instanceId: input.modelSelection.instanceId,
     driver: CLAUDE_DRIVER,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (sessionInput) =>
       Effect.gen(function* () {
-        const events = yield* PubSub.unbounded<ProviderAdapterV2Event>();
+        const events = yield* PubSub.unbounded<ProviderAdapterEvent>();
         const now = yield* DateTime.now;
         const providerSession: OrchestrationV2ProviderSession = {
           id: sessionInput.providerSessionId,
@@ -71,12 +72,12 @@ function makeCapturingClaudeAdapter(input: {
           status: "ready",
           cwd: sessionInput.runtimePolicy.cwd ?? process.cwd(),
           model: input.modelSelection.model,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          capabilities: ClaudeProviderCapabilities,
           createdAt: now,
           updatedAt: now,
           lastError: null,
         };
-        const runtime: ProviderAdapterV2SessionRuntime = {
+        const runtime: ProviderAdapterSessionRuntime = {
           instanceId: input.modelSelection.instanceId,
           driver: CLAUDE_DRIVER,
           providerSessionId: sessionInput.providerSessionId,
@@ -125,7 +126,7 @@ function makeCapturingClaudeAdapter(input: {
               const providerTurnId = ProviderTurnId.make(
                 `provider-turn:imported:${turnInput.threadId}:${turnInput.runOrdinal}`,
               );
-              const providerEvents: ReadonlyArray<ProviderAdapterV2Event> = [
+              const providerEvents: ReadonlyArray<ProviderAdapterEvent> = [
                 {
                   type: "provider_turn.updated",
                   driver: CLAUDE_DRIVER,
@@ -381,7 +382,7 @@ describe("ProviderTurnStartService imported native history", () => {
                 },
               },
               layerRegistry,
-            ).pipe(Layer.provideMerge(IdAllocator.layer)),
+            ).pipe(Layer.provideMerge(IdAllocator.layer), Layer.provideMerge(NodeCrypto.layer)),
           ),
         );
       }),
@@ -502,7 +503,7 @@ describe("ProviderTurnStartService imported native history", () => {
                 },
               },
               layerRegistry,
-            ).pipe(Layer.provideMerge(IdAllocator.layer)),
+            ).pipe(Layer.provideMerge(IdAllocator.layer), Layer.provideMerge(NodeCrypto.layer)),
           ),
         );
       }),

@@ -87,12 +87,12 @@ describe("buildThreadTitlePrompt", () => {
         instructions: "Prefix every title with the team name.",
       });
       expect(prompt).toContain('Never include the project name ("Hyperdrive")');
-      expect(prompt).not.toContain("at most 36 characters");
+      expect(prompt).not.toContain("never past 36 characters");
       expect(prompt).toContain("Title instructions from the user:\nPrefix every title");
     }
     expect(buildThreadTitlePrompt({ message: "Fix login", instructions: " " }).prompt).toContain(
-      // Fork: the default length rule is shorter than upstream's 3-8 words.
-      "2-6 words, at most 36 characters.",
+      // Fork: the default length rule caps upstream's "go longer to keep meaning" at 36.
+      "never past 36 characters",
     );
   });
 });

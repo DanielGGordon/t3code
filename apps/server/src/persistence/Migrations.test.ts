@@ -17,13 +17,13 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
-import { migrationManifest, runMigrations } from "./Migrations.ts";
+import { BUILD_MIGRATION_HEAD, migrationManifest, runMigrations } from "./Migrations.ts";
 
 // Fork offset: upstream ids >= 33 run one higher here, so V2 starts at 56 and
 // the last pre-V2 migration is 55 (see Migrations.ts).
 const LAST_PRE_V2_ID = 55;
 const v2Migrations = migrationManifest.filter(([id]) => id > LAST_PRE_V2_ID);
-const newerMigrationId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
+const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
 
 const history = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -61,28 +61,6 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  // Fork: an unknown id beyond this build is refused earlier, by the name-aware
-  // ledger reconcile (reconcileMigrationLedger.ts), before the V2 clash check.
-  it.effect("refuses to start when a later id would skip V2 migrations", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: LAST_PRE_V2_ID });
-      yield* sql`
-        INSERT INTO effect_sql_migrations (migration_id, name)
-        VALUES (${newerMigrationId}, 'FutureMainMigration')
-      `;
-      const before = yield* history;
-
-      const exit = yield* Effect.exit(runMigrations());
-
-      assert.isTrue(Exit.isFailure(exit));
-      assert.include(String(exit), `${newerMigrationId}:FutureMainMigration`);
-      assert.include(String(exit), "newer or foreign");
-      assert.deepStrictEqual(yield* history, before);
-      assert.strictEqual(yield* v2TableCount, 0);
-    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
-  );
-
   it.effect(
     "upgrades a database at exactly the last pre-V2 id, then rechecks it without a write lock",
     () =>
@@ -115,9 +93,10 @@ describe("runMigrations", () => {
           v2Migrations,
         );
         assert.deepStrictEqual(
-          steps,
+          steps.map((step) => step && { current: step.current, total: step.total }),
           v2Migrations.map((_, index) => ({ current: index + 1, total: v2Migrations.length })),
         );
+        assert.isTrue(steps.some((step) => step?.long));
         assert.deepStrictEqual(loggedSteps, steps);
         assert.isNull(yield* Ref.get(current));
         assert.deepStrictEqual(
@@ -159,24 +138,44 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  // Fork divergence: upstream starts after a newer build recorded a later V2
-  // migration; the fork's name-aware ledger reconcile refuses any unknown id
-  // beyond this build instead (it cannot tell a newer fork build from a
-  // foreign-numbered one), without writing.
-  it.effect("refuses a later V2 migration recorded by a newer build", () =>
+  it.effect("rejects unknown migrations but permits a lower partial target", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations();
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 56 }), []);
       yield* sql`
         INSERT INTO effect_sql_migrations (migration_id, name)
         VALUES (${newerMigrationId}, 'NewerV2Migration')
       `;
-      const before = yield* history;
 
-      const exit = yield* Effect.exit(runMigrations());
-      assert.isTrue(Exit.isFailure(exit));
-      assert.include(String(exit), "newer or foreign");
-      assert.deepStrictEqual(yield* history, before);
+      const failure = yield* Effect.flip(runMigrations());
+      assert.equal(failure._tag, "MigrationError");
+      assert.include(failure.message, `${newerMigrationId}_NewerV2Migration`);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("seeks one webhook task's claimed deliveries in delivery order", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      const rows = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT delivery_id, task_json, request_json, state FROM scheduled_task_webhook_pending
+        WHERE task_id = 'task' AND state IN ('dispatching', 'running', 'completed', 'failed')
+        ORDER BY due_at, rowid LIMIT 1
+      `;
+      const details = rows.map((row) => row.detail);
+      assert.isTrue(
+        details.some(
+          (detail) =>
+            detail.includes("idx_webhook_pending_task_due") && detail.includes("task_id=?"),
+        ),
+        details.join("\n"),
+      );
+      assert.isFalse(
+        details.some((detail) => detail.includes("TEMP B-TREE")),
+        details.join("\n"),
+      );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

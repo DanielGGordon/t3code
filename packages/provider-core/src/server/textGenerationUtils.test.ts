@@ -25,4 +25,9 @@ describe("sanitizeThreadTitle", () => {
 
     expect(sanitizeThreadTitle(title)).toBe(`${prefix}${retained}`);
   });
+
+  it("does not split a flag at the truncation point", () => {
+    const prefix = "a".repeat(37);
+    expect(sanitizeThreadTitle(`${prefix}🇺🇸 and more words`)).toBe(prefix);
+  });
 });

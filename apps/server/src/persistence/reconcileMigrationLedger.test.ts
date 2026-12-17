@@ -7,7 +7,7 @@ import * as References from "effect/References";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { migrationEntries, migrationManifest, runMigrations } from "./Migrations.ts";
-import { reconcileMigrationLedger } from "./reconcileMigrationLedger.ts";
+import { reconcileMigrationLedger, runCanonicalMigration } from "./reconcileMigrationLedger.ts";
 
 const freshDatabase = () => NodeSqliteClient.layer({ filename: ":memory:" });
 
@@ -44,7 +44,7 @@ const recordUnder = (id: number, name: string) =>
     const sql = yield* SqlClient.SqlClient;
     const entry = migrationEntries.find(([, entryName]) => entryName === name);
     assert.isDefined(entry, `no migration named ${name}`);
-    yield* entry![2];
+    yield* runCanonicalMigration(entry![2]);
     yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (${id}, ${name})`;
   });
 
@@ -186,6 +186,33 @@ describe("reconcileMigrationLedger", () => {
         [135, "WorkflowRunResultPreviews"],
         [136, "DropCommandReceiptSequenceIndex"],
         [137, "StripStoredToolOutputImageBytes"],
+        [138, "RefreshLinkLabelSearchText"],
+        [139, "ScheduledTaskGateScript"],
+        [140, "DropUnusedNodeAndTurnItemIndexes"],
+        [141, "EffectClaimIndex"],
+        [142, "ActiveShellIndexDelegatedFrom"],
+        [143, "TurnItemFoldPlanningIndexes"],
+        [144, "LimitRecoveryWakeIndex"],
+        [145, "PendingHandoffIndex"],
+        [146, "ThreadWorktreeLookupIndex"],
+        [147, "IssueThreadIndex"],
+        [148, "ScheduledTaskSendMode"],
+        [149, "SubagentResultTransferIndex"],
+        [150, "EffectOutboxPruneIndex"],
+        [151, "WorkflowStepThreadIndex"],
+        [152, "HomeWidgets"],
+        [153, "HomeWidgetInlineWorkOutput"],
+        [154, "ActiveThreadGroupIndex"],
+        [155, "WebhookTaskDueIndex"],
+        [156, "GuestShareLookupIndex"],
+        [157, "RunUpdatedEventIndex"],
+        [158, "WorkflowRunsByWorkflowIndex"],
+        [159, "WorkflowExpiryIndexes"],
+        [160, "WorkflowRunningStepIndex"],
+        [161, "FreshContextRunIndex"],
+        [162, "WorkflowRunsParentWaitIndex"],
+        [163, "LiveRunForkIndex"],
+        [164, "ProjectSettledThreadsIndex"],
       ]);
       assert.deepStrictEqual(yield* readLedger, migrationManifest);
 
@@ -281,7 +308,7 @@ describe("reconcileMigrationLedger", () => {
           90,
           91,
           92,
-          ...range(93, 138),
+          ...range(93, 165),
         ],
       );
       assert.deepStrictEqual(yield* readLedger, migrationManifest);

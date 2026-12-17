@@ -18,7 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { deriveProviderThread } from "@t3tools/provider-core/server/IdAllocator";
+import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
 
 export const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 
@@ -75,7 +75,7 @@ export function importedClaudeProviderThread(input: {
   readonly at: DateTime.Utc;
 }): OrchestrationV2ProviderThread {
   return {
-    id: deriveProviderThread({ driver: CLAUDE_DRIVER_KIND, nativeThreadId: input.sessionId }),
+    id: deriveIds.providerThread({ driver: CLAUDE_DRIVER_KIND, nativeThreadId: input.sessionId }),
     driver: CLAUDE_DRIVER_KIND,
     providerInstanceId: input.providerInstanceId,
     providerSessionId: null,

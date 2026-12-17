@@ -1,3 +1,5 @@
+import { graphemeSegmenter } from "./graphemes.ts";
+
 import { TextGenerationError } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -25,6 +27,15 @@ export function limitSection(value: string, maxChars: number): string {
   return `${truncated}\n\n[truncated]`;
 }
 
+function sliceWholeGraphemes(value: string, maxUnits: number): string {
+  let result = "";
+  for (const { segment } of graphemeSegmenter().segment(value)) {
+    if (result.length + segment.length > maxUnits) break;
+    result += segment;
+  }
+  return result;
+}
+
 export function sanitizeCommitSubject(raw: string): string {
   const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
   const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, "").trim();
@@ -35,15 +46,7 @@ export function sanitizeCommitSubject(raw: string): string {
   if (withoutTrailingPeriod.length <= 72) {
     return withoutTrailingPeriod;
   }
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
-    withoutTrailingPeriod,
-  );
-  let subject = "";
-  for (const { segment } of segments) {
-    if (subject.length + segment.length > 72) break;
-    subject += segment;
-  }
-  return subject.trimEnd() || "Update project files";
+  return sliceWholeGraphemes(withoutTrailingPeriod, 72).trimEnd() || "Update project files";
 }
 
 export function sanitizePrTitle(raw: string): string {
@@ -64,13 +67,8 @@ function truncateAtWordBoundary(text: string, max: number): string {
   if (text.length <= max) return text;
   const cut = text.slice(0, max + 1);
   const boundary = cut.lastIndexOf(" ");
-  let end = max;
-  const previous = text.charCodeAt(end - 1);
-  const next = text.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-    end -= 1;
-  }
-  const shortened = boundary >= Math.floor(max / 2) ? cut.slice(0, boundary) : text.slice(0, end);
+  const shortened =
+    boundary >= Math.floor(max / 2) ? cut.slice(0, boundary) : sliceWholeGraphemes(text, max);
   return shortened.replace(/[\s,;:\-–—/&]+$/u, "");
 }
 
