@@ -31,6 +31,83 @@ already made, and so anyone reading the fork understands how it diverges.
 
 ---
 
+## 2026-12-20 — True merge of upstream through `797aa748f` (2026-12-20)
+
+953 upstream commits since `803b640bf`, done by the `upstream-sync` skill on a scheduled run with
+conflicts split across four parallel subagents. Mostly fixes and performance work (about 450
+`fix(server|web)` and 110 `perf(web|server)` commits). Web-facing highlights:
+
+- filter the sidebar's projects and threads by environment;
+- review pasted API keys inline and secure them together;
+- `/fork` from the last agent reply;
+- mask sensitive details while screen sharing;
+- an option to share the right panel's width across threads;
+- an offer to move heavy threads off an overloaded machine;
+- workflow definitions stay open across servers;
+- agent feedback in Maintenance, defaulting to "When I ask";
+- read-only `t3 usage` CLI commands, Bitbucket Pipelines checks, Cohere Transcribe 2 dictation.
+
+33 files conflicted (no modify/delete); none were mobile.
+
+### Migration numbering (offset +4 continues)
+
+Upstream's 161 `TimelineHistoryReadIndexes` … 169 `LiveWindowReadIndexes` (9 new) run at fork ids
+**165–173**; `BUILD_MIGRATION_HEAD` is 173. The auto-merge had registered them at their upstream
+ids, colliding with the fork's 161–164; they were moved. Two id-sensitive spots upstream added
+also go through `upstreamMigrationId`: `LATEST_DEADLINE_BREAKING_MIGRATION_ID` (upstream 139 →
+fork 143, compared against the reconciled ledger in `cloud/servicePreflight.ts`) and the
+migration-prefetch trigger in `runMigrations` (upstream 139/149/153 → fork 143/153/157).
+Upstream's rewrite of the existing `149_HomeWidgetInlineWorkOutput.ts` (query only) was taken.
+
+Prod's ledger was still at 137 (the 2026-12-17 sync was never redeployed; prod served
+`fa5858e82` from 2026-12-08). A full prod-copy rehearsal was skipped: the 15.6 GB database plus
+10 GB headroom did not fit the 20 GB free. Instead prod's real schema and ledger (no rows) were
+copied and migrated: 137 → 173, 36 migrations, and a second run did nothing.
+
+### Resolutions worth knowing
+
+- **Environment filter in the fork's project picker:** upstream built it into
+  `SidebarProjectScopeMenu`, which the fork does not use, so `SidebarEnvironmentFilter` is
+  rendered at the foot of `SidebarProjectScopePicker` (phone dropdown) and `ProjectPickerStage`
+  (new optional `footer` prop). It shows with more than one environment or an active filter.
+- **Secure pasted keys:** upstream's "Secure key" / "Secure all" button is ported into the
+  fork's composer footer, desktop and touch, since sending is blocked while keys are pending.
+  The fork footer otherwise stays (no upstream speech controls).
+- **Keybindings:** upstream renamed the late-default fields (`match` / `add` / `replaceWith`);
+  the fork's `preferred` flag and `chat.newLocal: alt+shift+n` default ride the new shape.
+  Upstream's one-time move of saved Ctrl+Tab to sidebar order was taken.
+- **Orchestrator:** the fork's keep-alive refusal runs before upstream's new stopped-follow-up
+  logic; a stopped follow-up gets a plain `queueHeld`.
+- **Imported resume:** `nativeThreadHasTurns` keeps the fork's imported-history clause ahead of
+  upstream's two new clauses.
+- **Right panel:** upstream's kept Office documents are taken; the fork's re-rooted explorer is
+  re-applied, and `settleFileReveal` takes an optional `cwd` so it finds re-rooted tabs.
+- **Tile-wall prefetch:** `EnvironmentThreads.prefetch(ref)` sits beside upstream's new
+  `saveLatestPage(ref)` and reads upstream's `cache`.
+- **Terminal paste:** the fork's Ctrl+V rule moved with the surface into
+  `packages/terminal-ghostty`.
+- **Untranslated fork copy:** nine older fork strings in the resolved files were wrapped in
+  `gt` and translated.
+- **Agent context budget:** re-measured 6972 / 8763 / 65940 (the fork's tools still add 738
+  bytes).
+- **Telemetry policy re-checked:** `enabledByDefault = false` and `telemetry.value === true`
+  hold; upstream added no new sender.
+
+### Known baseline failures
+
+In addition to the 2026-12-17 list:
+
+- **Shared, fail on pure `upstream/main` here:** `openVsxThemes` (3) and `vscodeThemeImport`
+  (1), with `gt-i18n` "I18nConfig … not initialized". `mcpApp` "reads the app from both…"
+  times out only under a parallel full run.
+- **Typecheck:** `packages/shared/src/markdownLinks.ts:543` (`"inlineMath"` comparison) fails
+  when compiled from `provider-core` / `terminal-ghostty`; the file is byte-identical to
+  upstream.
+- **Web:** `FilePreviewPanel.browser` "quotes a multi-line highlighted selection into the
+  composer" fails only when batched with other browser files, also on the pre-merge fork.
+- **Lint:** `check:changed` reports 42 `no-untranslated-copy` (and three test-style) errors in
+  fork code; every flagged line is unchanged from `origin/main`.
+
 ## 2026-12-17 — True merge of upstream through `803b640bf` (2026-12-17)
 
 3,792 upstream commits since `dc6505f09`. This was the first sync done by the `upstream-sync`
