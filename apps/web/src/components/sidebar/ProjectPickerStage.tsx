@@ -4,6 +4,7 @@ import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import {
   ArchiveIcon,
+  ArchiveRestoreIcon,
   EllipsisIcon,
   FolderIcon,
   FolderPlusIcon,
@@ -333,8 +334,9 @@ function ProjectPickerTile(props: ItemSharedProps & { readonly size: ProjectPick
     stats.lastChatAt === null
       ? null
       : formatRelativeElapsed(Math.max(0, props.nowMs - stats.lastChatAt), m).label;
-  const summary =
-    stats.recentChats > 0 && time !== null
+  const summary = project.archived
+    ? gt`Archived`
+    : stats.recentChats > 0 && time !== null
       ? gt`${plural({ count: stats.recentChats }, { one: part`${{ count: stats.recentChats }} chat`, other: part`${{ count: stats.recentChats }} chats` })} · ${{ time }}`
       : time !== null
         ? gt`Last chat ${{ time }}`
@@ -452,7 +454,7 @@ function ProjectPickerCell(
       ) : (
         <>
           <span className="flex shrink-0 items-center gap-1 text-muted-foreground/80 text-xs in-data-highlighted:hidden">
-            {time}
+            {project.archived ? <T>Archived</T> : time}
             {project.pinned ? <PinIcon aria-hidden className="size-3" /> : null}
           </span>
           <span className="hidden in-data-highlighted:flex">
@@ -544,14 +546,18 @@ function ActionTray(props: ItemSharedProps & { readonly layout: "tile" | "row" }
           variant="outline"
           size={labelled ? "lg" : "icon-lg"}
           className={labelled ? "w-full" : undefined}
-          aria-label={gt`Archive ${{ name: project.displayName }}`}
+          aria-label={
+            project.archived
+              ? gt`Unarchive ${{ name: project.displayName }}`
+              : gt`Archive ${{ name: project.displayName }}`
+          }
           {...actionButtonEvents(() => {
             actions.archive(project);
             close();
           })}
         >
-          <ArchiveIcon />
-          {labelled ? <T>Archive</T> : null}
+          {project.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+          {labelled ? project.archived ? <T>Unarchive</T> : <T>Archive</T> : null}
         </Button>
       ) : null}
     </div>

@@ -7,7 +7,6 @@ import {
   buildProjectGroups,
   derivePhysicalProjectKey,
   isPickableProjectMember,
-  pickableProjectGroups,
   resolveScratchProjectScopeKey,
   selectGroupDefaultProject,
   type ProjectGroupingSettings,
@@ -148,15 +147,12 @@ export function filterSidebarProjectScopeKeysByEnvironment(input: {
 export function resolveSidebarProjectScope(
   input: Parameters<typeof resolveSidebarProjectScopeKeys>[0],
 ) {
-  const projectScopeKeys = resolveSidebarProjectScopeKeys(input).filter(
-    (key) => !input.groups.some((group) => group.projectKey === key && group.archived),
-  );
+  // An archived project can be scoped to (the picker finds it by search), so its key stays.
+  const projectScopeKeys = resolveSidebarProjectScopeKeys(input);
   const projectGroups =
     projectScopeKeys.length === 0
       ? []
-      : pickableProjectGroups(input.groups).filter((group) =>
-          projectScopeKeys.includes(group.projectKey),
-        );
+      : input.groups.filter((group) => projectScopeKeys.includes(group.projectKey));
   const scopedProjectKeys =
     projectGroups.length === 0
       ? null

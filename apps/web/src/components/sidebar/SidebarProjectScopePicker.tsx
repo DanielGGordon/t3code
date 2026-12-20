@@ -99,6 +99,8 @@ export function SidebarProjectScopePicker(props: {
   readonly onChangeEnvironmentFilter: (next: ReadonlySet<EnvironmentId>) => void;
   readonly items: ReadonlyArray<ProjectScopeItem>;
   readonly pickableProjects: ReadonlyArray<SidebarProjectSnapshot>;
+  /** Left out of the list; a search lists the ones it matches. */
+  readonly archivedProjects: ReadonlyArray<SidebarProjectSnapshot>;
   readonly projectGroupByScopeKey: ReadonlyMap<string, SidebarProjectSnapshot>;
   readonly projectScopeKeys: ReadonlyArray<string>;
   readonly scopedProjectGroups: ReadonlyArray<SidebarProjectSnapshot>;
@@ -198,7 +200,7 @@ export function SidebarProjectScopePicker(props: {
   const actions: ProjectScopeActionHandlers = {
     canPin: canPinProject,
     togglePin: toggleProjectGroupPin,
-    archive: (project) => setProjectGroupArchived(project, true),
+    archive: (project) => setProjectGroupArchived(project, !project.archived),
     openSettings: handleProjectSettings,
     pinShortcutLabel: shortcutLabelForCommand(keybindings, "thread.pin") ?? null,
     archiveShortcutLabel: shortcutLabelForCommand(keybindings, "thread.settle") ?? null,
@@ -208,7 +210,14 @@ export function SidebarProjectScopePicker(props: {
   const items = useOrderWhileOpen(props.items, (item) => item.value, menuState.open);
   const allItem = items.find((item) => item.value === "all")!;
   const addItem = items.find((item) => item.value === ADD_PROJECT_SCOPE_ITEM_VALUE)!;
-  const itemByKey = new Map(items.map((item) => [item.value, item] as const));
+  const archivedItems = props.archivedProjects.map((project) => ({
+    value: project.projectKey,
+    label: project.displayName,
+  }));
+  const itemByKey = new Map(
+    [...items, ...archivedItems].map((item) => [item.value, item] as const),
+  );
+  const searching = menuState.query.trim().length > 0;
   const matches = (item: ProjectScopeItem, query: string) =>
     filter.contains(item, query, (candidate) => candidate.label);
 
@@ -219,7 +228,14 @@ export function SidebarProjectScopePicker(props: {
   // The stage ranks by chat activity; the dropdown keeps the sidebar's order.
   const { activity, nowMs } = useProjectPickerActivity(props.pickableProjects, staging);
   const ranked = useOrderWhileOpen(
-    activity === null ? [] : rankProjectsForPicker(props.pickableProjects, activity),
+    activity === null
+      ? []
+      : rankProjectsForPicker(
+          searching
+            ? [...props.pickableProjects, ...props.archivedProjects]
+            : props.pickableProjects,
+          activity,
+        ),
     (project) => project.projectKey,
     staging,
   );
@@ -235,7 +251,7 @@ export function SidebarProjectScopePicker(props: {
         });
 
   const filteredItems = filterSidebarProjectScopeItems({
-    items,
+    items: searching ? [...items, ...archivedItems] : items,
     query: menuState.query,
     matches,
   });
@@ -267,7 +283,7 @@ export function SidebarProjectScopePicker(props: {
     if (project && canPinProject(project) && isProjectArchiveShortcut(event, keybindings)) {
       event.preventDefault();
       event.stopPropagation();
-      setProjectGroupArchived(project, true);
+      setProjectGroupArchived(project, !project.archived);
       return;
     }
     if (event.ctrlKey || event.altKey || event.metaKey) return;
@@ -298,7 +314,7 @@ export function SidebarProjectScopePicker(props: {
   return (
     <Combobox
       {...(stageLayout === null
-        ? { items, filteredItems }
+        ? { items: [...items, ...archivedItems], filteredItems }
         : // The stage renders its items itself, in grid order, so Base UI reads them from the DOM.
           { grid: true })}
       autoHighlight
@@ -489,6 +505,11 @@ export function SidebarProjectScopePicker(props: {
                     )}
                   </ProjectScopeRowIcon>
                   <span className="min-w-0 truncate text-sm touch:text-base">{item.label}</span>
+                  {project?.archived ? (
+                    <span className="shrink-0 text-muted-foreground text-xs">
+                      <T>Archived</T>
+                    </span>
+                  ) : null}
                   {project && props.showProjectEnvironments ? (
                     <ProjectEnvironmentBadge
                       group={project}

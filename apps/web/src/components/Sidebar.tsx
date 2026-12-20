@@ -1231,8 +1231,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
-  // An archived project's scope reads as all projects, matching the menu.
+  // The picker lists archived projects only for a search, but one chosen stays scoped.
   const scopeGroups = pickableProjectGroups(projectGroups);
+  const archivedScopeGroups = projectGroups.filter((project) => project.archived);
   // The fork's project picker (tiles on desktop and in the car) takes these rather than
   // upstream's SidebarProjectScopeMenu.
   const projectGroupByScopeKey = new Map(
@@ -3845,6 +3846,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onChangeEnvironmentFilter={changeEnvironmentFilter}
                   items={projectScopeItems}
                   pickableProjects={scopeGroups}
+                  archivedProjects={archivedScopeGroups}
                   projectGroupByScopeKey={projectGroupByScopeKey}
                   projectScopeKeys={projectScopeKeys}
                   scopedProjectGroups={scopedProjectGroups}

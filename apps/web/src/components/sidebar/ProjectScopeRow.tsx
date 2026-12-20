@@ -69,14 +69,14 @@ export function ProjectScopeRowActions(props: {
         canPin ? (
           <ProjectArchiveButton
             name={project.displayName}
-            archived={false}
+            archived={project.archived}
             shortcutLabel={actions.archiveShortcutLabel}
             onToggle={() => actions.archive(project)}
           />
         ) : null
       }
       pin={
-        canPin ? (
+        canPin && !project.archived ? (
           <ProjectPinButton
             name={project.displayName}
             pinned={project.pinned}
