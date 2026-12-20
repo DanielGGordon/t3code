@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Migrator from "effect/sql/Migrator";
 import * as Effect from "effect/Effect";
@@ -5,6 +6,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { reconciledLedgerHistory, reconcileMigrationLedger } from "./reconcileMigrationLedger.ts";
 import * as Option from "effect/Option";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import {
@@ -480,6 +483,31 @@ export const migrationEntries = [
     "ProjectSettledThreadsIndex",
     () => import("./Migrations/160_ProjectSettledThreadsIndex.ts"),
   ],
+  [
+    165,
+    "TimelineHistoryReadIndexes",
+    () => import("./Migrations/161_TimelineHistoryReadIndexes.ts"),
+  ],
+  [
+    166,
+    "LegacyCommandReceiptsIndex",
+    () => import("./Migrations/162_LegacyCommandReceiptsIndex.ts"),
+  ],
+  [167, "ThreadMessageCjkSearch", () => import("./Migrations/163_ThreadMessageCjkSearch.ts")],
+  [
+    168,
+    "ProviderThreadNativeIdIndex",
+    () => import("./Migrations/164_ProviderThreadNativeIdIndex.ts"),
+  ],
+  [169, "ProviderTurnUsageIndex", () => import("./Migrations/165_ProviderTurnUsageIndex.ts")],
+  [
+    170,
+    "PendingMergeBackTransferIndex",
+    () => import("./Migrations/166_PendingMergeBackTransferIndex.ts"),
+  ],
+  [171, "RemoteDelegatedTaskIndex", () => import("./Migrations/167_RemoteDelegatedTaskIndex.ts")],
+  [172, "TurnPlanningIndexes", () => import("./Migrations/168_TurnPlanningIndexes.ts")],
+  [173, "LiveWindowReadIndexes", () => import("./Migrations/169_LiveWindowReadIndexes.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -487,13 +515,80 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Fork: upstream ids 33..61 register at +1 and 62+ at +4 (see the offset note in migrationEntries).
 const upstreamMigrationId = (id: number) => (id >= 62 ? id + 4 : id >= 33 ? id + 1 : id);
 
-// Each of these scans or rewrites every turn item, event, or message: 139 took 38s on a 10 GB
-// database while the rest took milliseconds. Startup screens warn before these, so tag new ones.
+// Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 // Fork: the list keeps upstream's ids, mapped onto this build's.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set(
-  [60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149].map(
-    upstreamMigrationId,
-  ),
+  [
+    60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149,
+    153, 161, 163, 165, 168,
+  ].map(upstreamMigrationId),
+);
+
+// The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
+// a large database. Under one, a remote update refuses a large database with it pending. Move this
+// to a newer migration that rebuilds indexes over every turn item, event, or message.
+// Fork: upstream 139, compared against fork-numbered ledger ids.
+export const LATEST_DEADLINE_BREAKING_MIGRATION_ID = upstreamMigrationId(139);
+
+// Fork: upstream ids, mapped onto this build's.
+const PREFETCH_MIGRATION_IDS: ReadonlySet<number> = new Set(
+  [139, 149, 153].map(upstreamMigrationId),
+);
+
+// Node accounts for the process's cgroup limit. Leave room for the WAL and other allocations.
+export const migrationPrefetchBytes = (availableBytes: number) => Math.floor(availableBytes * 0.75);
+
+// SQLite skips overflow pages during index builds, defeating filesystem read-ahead.
+// Closing another descriptor here would drop SQLite's POSIX locks. Only a child opens the file.
+const migrationPrefetch = Effect.fn("migrationPrefetch")(
+  function* () {
+    const platform = yield* HostProcess.Platform;
+    if (platform !== "darwin" && platform !== "linux") return;
+    const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+    if (Option.isNone(spawner)) return;
+    const sql = yield* SqlClient.SqlClient;
+    const [db] = yield* sql<{ file: string; bytes: number }>`
+      SELECT file, page_count * page_size AS bytes
+      FROM pragma_database_list, pragma_page_count, pragma_page_size
+      WHERE name = 'main'
+    `;
+    const MiB = 1024 * 1024;
+    if (!db?.file || db.bytes < 128 * MiB) return;
+    const readCommand = (skip: number, count: number) =>
+      ChildProcess.make(
+        "/bin/dd",
+        [`if=${db.file}`, "of=/dev/null", `bs=${MiB}`, `skip=${skip}`, `count=${count}`],
+        {
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+          ...(platform === "linux" ? { forceKillAfter: "2 seconds" } : {}),
+        },
+      );
+
+    if (platform === "darwin") {
+      const totalMemory = yield* HostProcess.TotalMemoryBytes;
+      yield* spawner.value.spawn(readCommand(0, Math.floor(totalMemory() / 2 / MiB)));
+      return;
+    }
+
+    const available = yield* HostProcess.AvailableMemoryBytes;
+    const count = Math.min(
+      Math.ceil(db.bytes / (4 * MiB)),
+      Math.floor(migrationPrefetchBytes(available()) / (4 * MiB)),
+    );
+    if (count < 1) return;
+    // exitCode scopes each child to its read so a failure stops the other readers before migrations run.
+    const read = Effect.fn("Migrations.readRange")(function* (skip: number) {
+      const code = yield* spawner.value.exitCode(readCommand(skip, count));
+      if (code !== 0) return yield* Effect.fail(code);
+    });
+    return Effect.forEach([0, count, 2 * count, 3 * count], read, {
+      concurrency: "unbounded",
+      discard: true,
+    }).pipe(Effect.ignore);
+  },
+  Effect.catch(() => Effect.undefined),
 );
 
 const makeMigrationLoader = (throughId?: number): Migrator.Loader<never> =>
@@ -661,11 +756,15 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     ...ledgerGapMigrations,
   ];
   yield* Effect.gen(function* () {
+    const prefetch =
+      latestRecordedId > 0 && pending.some(([id]) => PREFETCH_MIGRATION_IDS.has(id))
+        ? yield* migrationPrefetch()
+        : undefined;
     for (const [index, [id, name]] of pending.entries()) {
       const step = {
         current: index + 1,
         total: pending.length,
-        ...(LONG_MIGRATION_IDS.has(id) ? { long: true } : {}),
+        ...(LONG_MIGRATION_IDS.has(id) || (index === 0 && prefetch) ? { long: true } : {}),
       };
       if (Option.isSome(progress)) {
         yield* Ref.set(progress.value.current, step);
@@ -678,9 +777,11 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
           }),
         );
       }
+      if (index === 0 && prefetch) yield* prefetch;
       executedMigrations.push(...(yield* run({ loader: makeMigrationLoader(id) })));
     }
   }).pipe(
+    Effect.scoped,
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
