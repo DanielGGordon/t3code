@@ -88,6 +88,9 @@ copied and migrated: 137 → 173, 36 migrations, and a second run did nothing.
   `packages/terminal-ghostty`.
 - **Untranslated fork copy:** nine older fork strings in the resolved files were wrapped in
   `gt` and translated.
+- **Managed policy baseline:** upstream's new "covers every manageable setting" test requires
+  the fork's `cacheKeepAliveByDefault`, `cacheKeepAliveMaxPings` and `newThreadProjectSlots`
+  in `apps/server/src/policy/fixtures/current.json`; they were added.
 - **Agent context budget:** re-measured 6972 / 8763 / 65940 (the fork's tools still add 738
   bytes).
 - **Telemetry policy re-checked:** `enabledByDefault = false` and `telemetry.value === true`
