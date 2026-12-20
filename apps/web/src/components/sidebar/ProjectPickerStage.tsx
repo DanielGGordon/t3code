@@ -73,6 +73,8 @@ interface StageProps {
   readonly showProjectEnvironments: boolean;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly environmentMachineById: ReadonlyMap<EnvironmentId, EnvironmentMachineKind>;
+  /** Below the projects, such as the environment filter. */
+  readonly footer?: ReactNode;
 }
 
 /**
@@ -277,6 +279,7 @@ export function ProjectPickerStage(props: StageProps) {
             )}
           </div>
         </ComboboxGridList>
+        {props.footer ? <div className="col-span-2">{props.footer}</div> : null}
         {touch ? null : <KeyboardLegend actions={props.actions} />}
       </div>
     </ComboboxSheetPopup>

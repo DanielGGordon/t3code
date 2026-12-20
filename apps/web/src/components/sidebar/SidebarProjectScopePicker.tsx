@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { FolderIcon, FolderPlusIcon } from "lucide-react";
+import type { EnvironmentId } from "@t3tools/contracts";
 import {
   useEffect,
   useReducer,
@@ -58,6 +59,7 @@ import {
   type ProjectScopeActionHandlers,
   type ProjectScopeItem,
 } from "./ProjectScopeRow";
+import { SidebarEnvironmentFilter } from "./SidebarEnvironmentFilter";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 
 /**
@@ -92,6 +94,9 @@ function useProjectPickerActivity(
  * car get a large sheet with the most used projects as tiles and the rest A to Z.
  */
 export function SidebarProjectScopePicker(props: {
+  readonly environments: readonly { environmentId: EnvironmentId; label: string }[];
+  readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly onChangeEnvironmentFilter: (next: ReadonlySet<EnvironmentId>) => void;
   readonly items: ReadonlyArray<ProjectScopeItem>;
   readonly pickableProjects: ReadonlyArray<SidebarProjectSnapshot>;
   readonly projectGroupByScopeKey: ReadonlyMap<string, SidebarProjectSnapshot>;
@@ -113,6 +118,29 @@ export function SidebarProjectScopePicker(props: {
     toggleProjectScopeKey,
   } = props;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const { environments, excludedEnvironmentIds } = props;
+  const selectedEnvironments = environments.filter(
+    (environment) => !excludedEnvironmentIds.has(environment.environmentId),
+  );
+  const environmentFiltered = selectedEnvironments.length < environments.length;
+  const showEnvironmentFilter = environments.length > 1 || environmentFiltered;
+  const environmentLabel = !environmentFiltered
+    ? gt`All environments`
+    : selectedEnvironments.length === 0
+      ? gt`No environments`
+      : selectedEnvironments.length === 1
+        ? selectedEnvironments[0]!.label
+        : gt`${plural(
+            { count: selectedEnvironments.length },
+            {
+              one: part`${{ count: selectedEnvironments.length }} environments`,
+              other: part`${{ count: selectedEnvironments.length }} environments`,
+            },
+          )}`;
+  const projectLabel =
+    scopedProjectGroups.length > 0
+      ? gt`Projects: ${{ projects: scopedProjectGroups.map((project) => project.displayName).join(", ") }}`
+      : gt`Projects`;
   const projectPickerShortcutLabel = shortcutLabelForCommand(keybindings, "projectPicker.toggle");
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentMachineById = useEnvironmentMachines();
@@ -256,6 +284,17 @@ export function SidebarProjectScopePicker(props: {
   };
   const handleQueryChange = (query: string) => dispatchMenu({ type: "query-changed", query });
 
+  const environmentFilter = showEnvironmentFilter ? (
+    <SidebarEnvironmentFilter
+      label={environmentLabel}
+      selectedCount={selectedEnvironments.length}
+      environments={environments}
+      excludedEnvironmentIds={excludedEnvironmentIds}
+      machineByEnvironmentId={environmentMachineById}
+      primaryEnvironmentId={primaryEnvironmentId}
+      onChange={props.onChangeEnvironmentFilter}
+    />
+  ) : null;
   return (
     <Combobox
       {...(stageLayout === null
@@ -305,11 +344,9 @@ export function SidebarProjectScopePicker(props: {
         render={
           <SidebarHeaderIconButton
             label={
-              scopedProjectGroups.length > 0
-                ? gt`Projects: ${{
-                    projects: scopedProjectGroups.map((project) => project.displayName).join(", "),
-                  }}`
-                : gt`Projects`
+              environmentFiltered
+                ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
+                : projectLabel
             }
             tooltip={
               projectPickerShortcutLabel
@@ -354,6 +391,12 @@ export function SidebarProjectScopePicker(props: {
         ) : (
           <FolderIcon className="size-8" />
         )}
+        {environmentFiltered ? (
+          <span
+            aria-hidden
+            className="absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
+          />
+        ) : null}
       </ComboboxTrigger>
       {stageLayout !== null && size !== null ? (
         <ProjectPickerStage
@@ -383,10 +426,12 @@ export function SidebarProjectScopePicker(props: {
           showProjectEnvironments={props.showProjectEnvironments}
           primaryEnvironmentId={primaryEnvironmentId}
           environmentMachineById={environmentMachineById}
+          footer={environmentFilter}
         />
       ) : (
         // Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip.
         <ComboboxPopup
+          maxHeight={showEnvironmentFilter ? "available" : "default"}
           align="start"
           collisionAvoidance={{ side: "flip", align: "shift" }}
           className="w-[min(18rem,var(--available-width))] overflow-hidden"
@@ -461,6 +506,7 @@ export function SidebarProjectScopePicker(props: {
               );
             }}
           </ComboboxList>
+          {environmentFilter}
         </ComboboxPopup>
       )}
     </Combobox>
