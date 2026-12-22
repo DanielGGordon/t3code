@@ -238,6 +238,28 @@ describe("ClaudeTranscriptSync", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("skips a claude run started by one of T3's agents outside the worktrees dir", () => {
+    const { projectsDir, workspace, layer } = fixture();
+    return Effect.gen(function* () {
+      writeTranscript({
+        projectsDir,
+        sessionId: SESSION_A,
+        cwd: workspace,
+        messages: baseMessages,
+        startedBy: "t3-code",
+      });
+      writeTranscript({
+        projectsDir,
+        sessionId: SESSION_B,
+        cwd: workspace,
+        messages: [{ uuid: "b-u1", role: "user", text: "Typed in a terminal" }],
+      });
+      const report = yield* sync(projectsDir);
+      assert.strictEqual(report.counters.skippedSpawned, 1, report.lines.join("\n"));
+      assert.strictEqual(report.counters.created, 1, report.lines.join("\n"));
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("skips sessions owned by another thread (v2 provider thread or v1 cursor)", () => {
     const { projectsDir, workspace, layer } = fixture();
     return Effect.gen(function* () {

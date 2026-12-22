@@ -1,7 +1,7 @@
 /**
  * Fork: mirror Claude Code transcripts into T3 as backdated, resumable v2 threads
  * (`claude-import-<sessionId>`, message id = transcript uuid, so dedupe is an id-set check).
- * Skips deleted, owned, worktree, copy and forked threads (see `syncPlan.ts`). Runs inside the
+ * Skips T3-spawned, deleted, owned, worktree, copy and forked sessions (see `syncPlan.ts`). Runs inside the
  * serving process so live clients see events; the CLI only runs it in-process with no server.
  */
 import {
@@ -44,6 +44,7 @@ import {
   type ParsedClaudeMessage,
   type ParsedClaudeSession,
   parseClaudeTranscript,
+  transcriptEntrypoint,
 } from "./claudeTranscript.ts";
 import {
   bindExistingThreadToClaudeSession,
@@ -67,6 +68,10 @@ const IMPORT_EVENT_PREFIX = "claude-import:v2";
 const MESSAGE_BATCH_SIZE = 50;
 const IMPORTED_THREAD_FALLBACK_TITLE = "Imported Claude session";
 const DEFAULT_PROJECTS_DIR = "~/.claude/projects";
+/** Set on every Claude process T3 starts (`ClaudeHome.ts`) and inherited by any `claude` an agent runs. */
+const T3_ENTRYPOINT = "t3-code";
+/** The first conversation line can carry a large hook attachment (62 KB seen). */
+const TRANSCRIPT_HEAD_BYTES = 256 * 1024;
 
 export class ClaudeImportError extends Schema.TaggedError<ClaudeImportError>()(
   "ClaudeImportError",
@@ -109,6 +114,7 @@ export interface ClaudeSyncCounters {
   skippedEmpty: number;
   skippedDeleted: number;
   skippedOwned: number;
+  skippedSpawned: number;
   skippedWorktree: number;
   skippedCopy: number;
   skippedPendingMigration: number;
@@ -151,6 +157,7 @@ export function emptyCounters(): ClaudeSyncCounters {
     skippedEmpty: 0,
     skippedDeleted: 0,
     skippedOwned: 0,
+    skippedSpawned: 0,
     skippedWorktree: 0,
     skippedCopy: 0,
     skippedPendingMigration: 0,
@@ -166,6 +173,7 @@ export function formatSummary(counters: ClaudeSyncCounters): string {
     `unchanged=${counters.unchanged} skipped-forked=${counters.skippedForked} ` +
     `skipped-ralph=${counters.skippedRalph} skipped-empty=${counters.skippedEmpty} ` +
     `skipped-deleted=${counters.skippedDeleted} skipped-owned=${counters.skippedOwned} ` +
+    `skipped-spawned=${counters.skippedSpawned} ` +
     `skipped-worktree=${counters.skippedWorktree} skipped-copy=${counters.skippedCopy} ` +
     `skipped-pending-migration=${counters.skippedPendingMigration} ` +
     `skipped-missing-cwd=${counters.skippedMissingCwd} ` +
@@ -884,6 +892,15 @@ export const make = Effect.gen(function* () {
   const readTranscript = (filePath: string) =>
     fs.readFileString(filePath).pipe(mapFailure(`Failed to read transcript '${filePath}'`));
 
+  const readTranscriptHead = (filePath: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const file = yield* fs.open(filePath, { flag: "r" });
+        const head = yield* file.readAlloc(TRANSCRIPT_HEAD_BYTES);
+        return head._tag === "Some" ? new TextDecoder().decode(head.value) : "";
+      }),
+    );
+
   const sessionIdFromFilename = (filePath: string) => {
     const base = path.basename(filePath);
     return base.endsWith(".jsonl") ? base.slice(0, -".jsonl".length) : base;
@@ -941,6 +958,17 @@ export const make = Effect.gen(function* () {
           ) {
             seenSessionIds.add(cached.sessionId);
             lines.push(recordOutcome(counters, cached.sessionId, cached.outcome));
+            continue;
+          }
+
+          // Covers what the owned and worktree guards cannot: a `claude` run by one of T3's agents
+          // elsewhere. Only the head is read, so big T3 transcripts are not re-parsed every sweep.
+          const head = yield* readTranscriptHead(transcriptPath).pipe(
+            Effect.orElseSucceed(() => ""),
+          );
+          if (transcriptEntrypoint(head) === T3_ENTRYPOINT) {
+            counters.skippedSpawned += 1;
+            lines.push(`skipped-spawned sessionId=${fallbackSessionId}`);
             continue;
           }
 

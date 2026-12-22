@@ -132,6 +132,25 @@ function extractAssistantText(content: unknown): string {
 }
 
 /**
+ * How the session was started (`cli`, `sdk-cli`, ...): the entrypoint of its first conversation
+ * line. Later lines can differ when the session is resumed elsewhere. `head` may end mid-line.
+ */
+export function transcriptEntrypoint(head: string): string | null {
+  for (const line of head.split("\n")) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (isRecord(parsed) && THREADED_TYPES.has(asString(parsed.type) ?? "")) {
+      return asString(parsed.entrypoint);
+    }
+  }
+  return null;
+}
+
+/**
  * Parse a Claude Code transcript JSONL string into a minimal session.
  *
  * Parses defensively: every field except the line `type` is treated as

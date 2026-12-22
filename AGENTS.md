@@ -100,9 +100,11 @@ the car on 2026-10-21; the URL bar costs ~66 CSS px in both states and is alread
 
 A systemd **user** timer, `t3-claude-import.timer`, runs every 15 minutes on the host that serves
 T3 (`journalctl --user -u t3-claude-import.service` for logs). It executes
-`~/projects/meta/t3-ops/import-all-claude.sh`, which runs `t3 import sync` from the deployed
-checkout at `~/projects/meta/t3code-v2` to mirror every Claude Code transcript under
-`~/.claude/projects` into T3 as backdated, resumable threads (thread id `claude-import-<sessionId>`).
+`~/projects/meta/t3-ops/import-all-claude.sh`, a symlink to `scripts/import-all-claude.sh` in the
+deployed checkout `~/projects/meta/t3code-v2`, which runs `t3 import sync` to mirror every Claude
+Code transcript under `~/.claude/projects` (the `claudeAgent` instance; the second account's
+`~/.claude_work` is not mirrored) into T3 as backdated, resumable threads (thread id
+`claude-import-<sessionId>`).
 When a server is running, the CLI does not write the database itself: it POSTs to the server's
 `/api/fork/import/claude-sync` route (`apps/server/src/fork/http.ts`, live/offline switch in
 `apps/server/src/cli/forkLive.ts`) so the events reach connected clients; it only runs in-process
@@ -114,7 +116,9 @@ transcript uuid as message id, and a `provider-thread.updated` binding the nativ
 appends T3's turns to the same transcript), so once T3 has run a turn in an imported thread the
 sweep stops mirroring it (`skipped-forked`). When debugging duplicate or missing conversations,
 look here first. Key invariants: transcripts of sessions T3 itself spawned are skipped
-(`skipped-owned` — session id is another thread's v2 provider-thread native id or legacy
+(`skipped-spawned` — the first line's `entrypoint` is `t3-code`, which T3 sets on its Claude
+processes and any `claude` an agent runs inherits; `skipped-owned` — session id is another
+thread's v2 provider-thread native id or legacy
 `provider_session_runtime` cursor; `skipped-worktree` — transcript cwd inside the T3 worktrees dir;
 `skipped-copy` — a forkSession copy whose message uuids largely already live on another thread),
 deleted imported threads stay deleted via the event-log tombstone, migrated v1 imports wait until
