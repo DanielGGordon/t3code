@@ -68,8 +68,12 @@ const IMPORT_EVENT_PREFIX = "claude-import:v2";
 const MESSAGE_BATCH_SIZE = 50;
 const IMPORTED_THREAD_FALLBACK_TITLE = "Imported Claude session";
 const DEFAULT_PROJECTS_DIR = "~/.claude/projects";
-/** Set on every Claude process T3 starts (`ClaudeHome.ts`) and inherited by any `claude` an agent runs. */
-const T3_ENTRYPOINT = "t3-code";
+/**
+ * `t3-code` is set on every Claude process T3 starts (`ClaudeHome.ts`). A headless run (`claude -p`,
+ * the Agent SDK) records `sdk-*` unless it inherited that: an agent's or a script's, not a conversation.
+ */
+const isSpawnedEntrypoint = (entrypoint: string | null) =>
+  entrypoint === "t3-code" || entrypoint?.startsWith("sdk-") === true;
 /** The first conversation line can carry a large hook attachment (62 KB seen). */
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024;
 
@@ -961,12 +965,12 @@ export const make = Effect.gen(function* () {
             continue;
           }
 
-          // Covers what the owned and worktree guards cannot: a `claude` run by one of T3's agents
+          // Covers what the owned and worktree guards cannot: a `claude` run by an agent or script
           // elsewhere. Only the head is read, so big T3 transcripts are not re-parsed every sweep.
           const head = yield* readTranscriptHead(transcriptPath).pipe(
             Effect.orElseSucceed(() => ""),
           );
-          if (transcriptEntrypoint(head) === T3_ENTRYPOINT) {
+          if (isSpawnedEntrypoint(transcriptEntrypoint(head))) {
             counters.skippedSpawned += 1;
             lines.push(`skipped-spawned sessionId=${fallbackSessionId}`);
             continue;

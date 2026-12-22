@@ -117,7 +117,7 @@ appends T3's turns to the same transcript), so once T3 has run a turn in an impo
 sweep stops mirroring it (`skipped-forked`). When debugging duplicate or missing conversations,
 look here first. Key invariants: transcripts of sessions T3 itself spawned are skipped
 (`skipped-spawned` — the first line's `entrypoint` is `t3-code`, which T3 sets on its Claude
-processes and any `claude` an agent runs inherits; `skipped-owned` — session id is another
+processes, or `sdk-*`, a headless `claude -p` / Agent SDK run by an agent or script; `skipped-owned` — session id is another
 thread's v2 provider-thread native id or legacy
 `provider_session_runtime` cursor; `skipped-worktree` — transcript cwd inside the T3 worktrees dir;
 `skipped-copy` — a forkSession copy whose message uuids largely already live on another thread),
