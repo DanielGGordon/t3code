@@ -1,10 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { CodexSettings } from "@t3tools/contracts";
+import { CodexSettings, DEFAULT_MODEL } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -335,18 +336,60 @@ it("uses standard routing when the catalog has no default service tier", () => {
 
 it("marks the most preferred available model as default", () => {
   const models = applyPreferredCodexDefaultModel([
-    { slug: "gpt-5.6-terra", name: "GPT-5.6-Terra", isCustom: false, capabilities: null },
+    { slug: "gpt-6.1-sol", name: "GPT-6.1-Sol", isCustom: false, capabilities: null },
     { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, isDefault: true, capabilities: null },
   ]);
 
   assert.deepStrictEqual(
     models.map((model) => ({ slug: model.slug, isDefault: model.isDefault })),
     [
-      { slug: "gpt-5.6-terra", isDefault: true },
+      { slug: "gpt-6.1-sol", isDefault: true },
       { slug: "gpt-5.4", isDefault: undefined },
     ],
   );
 });
+
+it.effect("warns when Codex does not list the preferred default model", () =>
+  Effect.gen(function* () {
+    const warnings: Array<unknown> = [];
+    const logger = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(message);
+    });
+    const check = (catalog: ReadonlyArray<string> | undefined) =>
+      checkCodexProviderStatus(
+        defaultCodexSettings,
+        () =>
+          Effect.succeed({
+            account: { account: null, requiresOpenaiAuth: false },
+            version: "0.0.0",
+            models: catalog?.map((slug) => ({
+              slug,
+              name: slug,
+              isCustom: false,
+              capabilities: null,
+              ...(slug === "gpt-7" ? { isDefault: true } : {}),
+            })),
+            skills: [],
+          }),
+        {},
+      ).pipe(Effect.provide(Logger.layer([logger])));
+
+    yield* check(["gpt-7", DEFAULT_MODEL]);
+    yield* check(["gpt-7", `openai.${DEFAULT_MODEL}`]);
+    yield* check(undefined);
+    assert.deepStrictEqual(warnings, []);
+
+    yield* check(["gpt-7", "gpt-6-astra"]);
+    yield* check(["gpt-7"]);
+    assert.deepStrictEqual(
+      warnings.map((message) => (message as ReadonlyArray<unknown>)[1]),
+      [
+        { preferredModel: DEFAULT_MODEL, fallbackModel: "gpt-6-astra" },
+        { preferredModel: DEFAULT_MODEL, fallbackModel: "gpt-7" },
+      ],
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it("reports native quota only for an OpenAI login on a native route", () => {
   const chatgpt = { type: "chatgpt", email: "a@example.com", planType: "pro" } as const;

@@ -32,6 +32,7 @@ import type {
   ServerProviderSkill,
 } from "@t3tools/contracts";
 import {
+  DEFAULT_MODEL,
   PREFERRED_DEFAULT_CODEX_MODELS,
   RuntimeMode,
   ServerSettingsError,
@@ -1362,6 +1363,20 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
             checkedAt,
           });
 
+  const models = applyPreferredCodexDefaultModel(
+    appendCustomCodexModels(snapshot.models ?? [], codexSettings.customModels),
+  );
+  const defaultSlug = models.find((model) => model.isDefault)?.slug;
+  if (
+    snapshot.models !== undefined &&
+    (defaultSlug === undefined || codexModelFamily(defaultSlug) !== DEFAULT_MODEL)
+  ) {
+    yield* Effect.logWarning("Codex does not list the preferred default model; falling back.", {
+      preferredModel: DEFAULT_MODEL,
+      fallbackModel: defaultSlug ?? null,
+    });
+  }
+
   return buildServerProvider({
     presentation: snapshot.supportedRuntimeModes
       ? { ...CODEX_PRESENTATION, supportedRuntimeModes: snapshot.supportedRuntimeModes }
@@ -1369,8 +1384,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     enabled: codexSettings.enabled,
     checkedAt,
     models: pipe(
-      appendCustomCodexModels(snapshot.models ?? [], codexSettings.customModels),
-      applyPreferredCodexDefaultModel,
+      models,
       (models) => applyConfiguredCodexServiceTier(models, snapshot.serviceTier),
       (models) => applyConfiguredCodexCyberAccess(models, snapshot),
     ),
