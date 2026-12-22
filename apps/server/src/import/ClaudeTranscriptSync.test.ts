@@ -238,6 +238,35 @@ describe("ClaudeTranscriptSync", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("skips claude runs started by T3 or headless, and keeps terminal sessions", () => {
+    const { projectsDir, workspace, layer } = fixture();
+    return Effect.gen(function* () {
+      writeTranscript({
+        projectsDir,
+        sessionId: SESSION_A,
+        cwd: workspace,
+        messages: baseMessages,
+        startedBy: "t3-code",
+      });
+      writeTranscript({
+        projectsDir,
+        sessionId: "33333333-3333-4333-8333-333333333333",
+        cwd: workspace,
+        messages: [{ uuid: "c-u1", role: "user", text: "Run by a script" }],
+        startedBy: "sdk-cli",
+      });
+      writeTranscript({
+        projectsDir,
+        sessionId: SESSION_B,
+        cwd: workspace,
+        messages: [{ uuid: "b-u1", role: "user", text: "Typed in a terminal" }],
+      });
+      const report = yield* sync(projectsDir);
+      assert.strictEqual(report.counters.skippedSpawned, 2, report.lines.join("\n"));
+      assert.strictEqual(report.counters.created, 1, report.lines.join("\n"));
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("skips sessions owned by another thread (v2 provider thread or v1 cursor)", () => {
     const { projectsDir, workspace, layer } = fixture();
     return Effect.gen(function* () {

@@ -53,6 +53,8 @@ export function writeTranscript(input: {
   readonly sessionId: string;
   readonly cwd: string;
   readonly messages: ReadonlyArray<TranscriptMessage>;
+  /** Entrypoint of the first line; later lines are `cli`, as when a session is resumed there. */
+  readonly startedBy?: string;
 }): string {
   const dir = NodePath.join(input.projectsDir, input.cwd.replace(/[^a-zA-Z0-9]/g, "-"));
   NodeFS.mkdirSync(dir, { recursive: true });
@@ -62,6 +64,7 @@ export function writeTranscript(input: {
       uuid: message.uuid,
       sessionId: input.sessionId,
       cwd: input.cwd,
+      entrypoint: index === 0 ? (input.startedBy ?? "cli") : "cli",
       gitBranch: "main",
       timestamp: message.timestamp ?? `2026-09-01T10:00:${String(index).padStart(2, "0")}.000Z`,
       message:
