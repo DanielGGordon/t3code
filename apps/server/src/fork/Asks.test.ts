@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -8,7 +9,8 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Asks from "./Asks.ts";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
-const at = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
+const at = (minutesAgo: number) =>
+  DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * 60_000));
 const tldr = (needs: string) =>
   `Work.\n\n**TL;DR**\n- **Status:** done\n- **Needs from you:** ${needs}`;
 

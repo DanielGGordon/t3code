@@ -21,6 +21,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { AskReplies } from "./AskReplies";
 
 const LONG_WINDOW_HOURS = 14 * 24;
 
@@ -52,35 +53,46 @@ function AskRowMeta({ row }: { readonly row: AskRow }) {
 function AskListRow({
   row,
   environmentId,
+  onReplied,
 }: {
   readonly row: AskRow;
   readonly environmentId: EnvironmentId;
+  readonly onReplied: () => void;
 }) {
   return (
-    <Link
-      to="/$environmentId/$threadId"
-      params={buildThreadRouteParams({ environmentId, threadId: ThreadId.make(row.threadId) })}
-      className="flex flex-col gap-1.5 px-4 py-3 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-    >
-      <AskRowMeta row={row} />
+    <div className="flex flex-col">
+      <Link
+        to="/$environmentId/$threadId"
+        params={buildThreadRouteParams({ environmentId, threadId: ThreadId.make(row.threadId) })}
+        className="flex flex-col gap-1.5 px-4 py-3 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <AskRowMeta row={row} />
+        {row.hasAsk ? (
+          <p className="text-base font-medium wrap-anywhere whitespace-pre-line text-foreground">
+            {row.needs}
+          </p>
+        ) : null}
+        {row.status ? (
+          <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">{row.status}</p>
+        ) : null}
+      </Link>
       {row.hasAsk ? (
-        <p className="text-base font-medium wrap-anywhere whitespace-pre-line text-foreground">
-          {row.needs}
-        </p>
+        <div className="px-4 pb-3">
+          <AskReplies environmentId={environmentId} threadId={row.threadId} onSent={onReplied} />
+        </div>
       ) : null}
-      {row.status ? (
-        <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">{row.status}</p>
-      ) : null}
-    </Link>
+    </div>
   );
 }
 
 function AskLists({
   rows,
   environmentId,
+  onReplied,
 }: {
   readonly rows: ReadonlyArray<AskRow>;
   readonly environmentId: EnvironmentId;
+  readonly onReplied: () => void;
 }) {
   const [showQuiet, setShowQuiet] = useState(false);
   const asks = rows.filter((row) => row.hasAsk);
@@ -98,7 +110,12 @@ function AskLists({
       ) : (
         <DiscoveryList>
           {asks.map((row) => (
-            <AskListRow key={row.threadId} row={row} environmentId={environmentId} />
+            <AskListRow
+              key={row.threadId}
+              row={row}
+              environmentId={environmentId}
+              onReplied={onReplied}
+            />
           ))}
         </DiscoveryList>
       )}
@@ -115,7 +132,12 @@ function AskLists({
           {showQuiet ? (
             <DiscoveryList>
               {quiet.map((row) => (
-                <AskListRow key={row.threadId} row={row} environmentId={environmentId} />
+                <AskListRow
+                  key={row.threadId}
+                  row={row}
+                  environmentId={environmentId}
+                  onReplied={onReplied}
+                />
               ))}
             </DiscoveryList>
           ) : null}
@@ -182,7 +204,7 @@ export function AsksPage() {
         <ScrollArea className="min-h-0 flex-1">
           <WorkspacePageContainer>
             {asks !== null && environmentId !== null ? (
-              <AskLists rows={asks.rows} environmentId={environmentId} />
+              <AskLists rows={asks.rows} environmentId={environmentId} onReplied={refresh} />
             ) : result._tag === "Failure" ? (
               <AsksUnavailable onRetry={refresh} />
             ) : (

@@ -9,13 +9,15 @@ import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target
 
 const REFRESH_INTERVAL_MS = 60_000;
 
+const decodeAsks = Schema.decodeUnknownEffect(AsksResult);
+
 const readAsks = Effect.fn("asks.read")(function* (hours: number) {
   const client = yield* HttpClient.HttpClient;
   const url = yield* Effect.sync(() =>
     resolvePrimaryEnvironmentHttpUrl(ASKS_ROUTE_PATH, { hours: String(hours) }),
   );
   const response = yield* client.get(url).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
-  return yield* Schema.decodeUnknownEffect(AsksResult)(yield* response.json);
+  return yield* decodeAsks(yield* response.json);
 });
 
 /** Fork: the primary environment's asks from the last `hours`, re-read while something shows them. */

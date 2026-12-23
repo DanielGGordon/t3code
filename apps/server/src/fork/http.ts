@@ -394,9 +394,7 @@ const asksRoute = HttpRouter.add(
       return failure(400, "hours must be a positive number.");
     }
     const asks = yield* Asks.Asks;
-    return HttpServerResponse.jsonUnsafe(
-      yield* asks.list(hours === undefined ? {} : { hours }),
-    );
+    return HttpServerResponse.jsonUnsafe(yield* asks.list(hours === undefined ? {} : { hours }));
   }).pipe(
     Effect.catchTags({
       AsksReadError: (error) => Effect.succeed(failure(500, error.message)),
