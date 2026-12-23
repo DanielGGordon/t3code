@@ -10,8 +10,10 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as TestClock from "effect/testing/TestClock";
 
-import { NotificationService } from "../notifications/NotificationService.ts";
+import * as NotificationService from "../notifications/NotificationService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SecurityAlerts from "./SecurityAlerts.ts";
 
 const layerSecurityAlerts = (env: Record<string, string>) =>
@@ -81,6 +83,7 @@ it.layer(NodeServices.layer)("SecurityAlerts", (it) => {
             method: "bearer-access-token",
             client: { deviceType: "unknown", ipAddress: "198.51.100.4" },
             previousIp: "203.0.113.7",
+            knownNetwork: false,
           },
           "t3-host",
         ).split("\n"),
@@ -156,47 +159,67 @@ it.layer(NodeServices.layer)("SecurityAlerts", (it) => {
     );
   });
 
-  it.effect("raises a notification card for pairing and for each new IP", () => {
-    type UpsertInput = Parameters<NotificationService["Service"]["upsert"]>[0];
-    const upserts: Array<UpsertInput> = [];
-    const notifications = Layer.succeed(
-      NotificationService,
-      NotificationService.of({
-        upsert: (input: UpsertInput) =>
-          Effect.sync(() => {
-            upserts.push(input);
-            return { id: `${input.source}:${input.sourceId}` as never, state: "open" as const };
-          }),
-      } as never),
-    );
+  it.effect("keeps one card for new networks and a card of its own per paired device", () => {
+    const newIp = (label: string, ipAddress: string, knownNetwork = false) =>
+      ({
+        kind: "new-client-ip",
+        sessionId: pairedAlert.sessionId,
+        method: "browser-session-cookie",
+        client: { label, deviceType: "mobile", ipAddress },
+        previousIp: "203.0.113.7",
+        knownNetwork,
+      }) satisfies SecurityAlerts.SecurityAlert;
     return Effect.gen(function* () {
       const alerts = yield* SecurityAlerts.SecurityAlerts;
-      yield* Fiber.join(yield* alerts.notify(pairedAlert));
-      yield* Fiber.join(
-        yield* alerts.notify({
-          kind: "new-client-ip",
-          sessionId: pairedAlert.sessionId,
-          method: "bearer-access-token",
-          client: { deviceType: "unknown", ipAddress: "198.51.100.4" },
-          previousIp: "203.0.113.7",
-        }),
+      const notifications = yield* NotificationService.NotificationService;
+      const raise = (alert: SecurityAlerts.SecurityAlert) =>
+        Effect.flatMap(alerts.notify(alert), Fiber.join);
+      const cards = notifications.list().pipe(Effect.map((list) => list.notifications));
+
+      yield* raise(pairedAlert);
+      yield* raise(newIp("phone", "198.51.100.4", true));
+      expect((yield* cards).map((card) => card.title)).toEqual(["New device connected to T3 Code"]);
+      expect((yield* cards)[0]?.body).toContain(
+        'Device: "Dan\'s &lt;!channel&gt; phone": mobile, iOS, Safari',
       );
 
-      expect(upserts.map(({ source, sourceId }) => [source, sourceId.split("-")[0]])).toEqual([
-        ["security", "paired"],
-        ["security", "new"],
+      yield* raise(newIp("phone", "198.51.100.4"));
+      const first = (yield* cards).find((card) => card.sourceId.startsWith("new-network-"));
+      expect(first?.title).toBe("Known devices on a new network: 1");
+      yield* TestClock.adjust("90 minutes");
+      yield* Effect.all(
+        [raise(newIp("tablet", "192.0.2.9")), raise(newIp("laptop", "192.0.2.10"))],
+        {
+          concurrency: "unbounded",
+        },
+      );
+      yield* raise(newIp("phone", "198.51.100.5", true));
+      const updated = (yield* cards).filter((card) => card.sourceId.startsWith("new-network-"));
+      // One card, under a new id: clients announce ids they have not seen, never an update.
+      expect(updated).toHaveLength(1);
+      expect(updated[0]?.id).not.toBe(first?.id);
+      expect(updated[0]?.title).toBe("Known devices on a new network: 3");
+      const lines = updated[0]?.body.split("\n") ?? [];
+      expect(lines.slice(0, 2).join("\n")).toContain('1970-01-01 01:30 UTC: "tablet": mobile');
+      expect(lines.slice(2)).toEqual([
+        '1970-01-01 00:00 UTC: "phone": mobile, from 198.51.100.4 (before: 203.0.113.7), session 1a2b3c4d',
+        "Not you? Revoke it in Settings → Connections.",
       ]);
-      expect(upserts[0]?.sourceId).toBe(`paired-${pairedAlert.sessionId}`);
-      expect(upserts[0]?.request).toEqual({
-        kind: "security",
-        title: "New device connected to T3 Code",
-        body: expect.stringContaining(
-          'Device: "Dan\'s &lt;!channel&gt; phone": mobile, iOS, Safari',
+
+      // Dismissed cards stay closed, so the next event must not be lost with this one.
+      yield* notifications.dismiss({ id: updated[0]!.id });
+      yield* TestClock.adjust("1 minute");
+      yield* raise(newIp("phone", "192.0.2.77"));
+      expect((yield* cards).map((card) => card.title)).toContain(
+        "Known devices on a new network: 1",
+      );
+    }).pipe(
+      Effect.provide(
+        layerSecurityAlerts({}).pipe(
+          Layer.provideMerge(NotificationService.layer),
+          Layer.provide(Layer.fresh(SqlitePersistence.layerMemory)),
         ),
-        bodyTrust: "external",
-      });
-      expect(upserts[1]?.request.title).toBe("T3 Code session connected from a new IP");
-      expect(upserts[1]?.request.body).toContain("IP: 198.51.100.4 (previously 203.0.113.7)");
-    }).pipe(Effect.provide(Layer.provideMerge(layerSecurityAlerts({}), notifications)));
+      ),
+    );
   });
 });

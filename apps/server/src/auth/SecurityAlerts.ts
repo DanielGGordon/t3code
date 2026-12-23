@@ -13,12 +13,14 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Semaphore from "effect/Semaphore";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -45,7 +47,12 @@ interface SecurityAlertSession {
 
 export type SecurityAlert =
   | ({ readonly kind: "session-paired" } & SecurityAlertSession)
-  | ({ readonly kind: "new-client-ip"; readonly previousIp: string } & SecurityAlertSession);
+  | ({
+      readonly kind: "new-client-ip";
+      readonly previousIp: string;
+      /** The session used this address's network before: logged and delivered, but no card. */
+      readonly knownNetwork: boolean;
+    } & SecurityAlertSession);
 
 export class SecurityAlerts extends Context.Service<
   SecurityAlerts,
@@ -69,14 +76,18 @@ function clean(value: string | undefined, maxLength = 120): string | undefined {
   return bounded.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-export function formatSecurityAlert(alert: SecurityAlert, host: string): string {
-  const { client } = alert;
-  const device = [
+function describeDevice(client: AuthClientMetadata): string {
+  return [
     clean(client.label) ? `"${clean(client.label)}"` : "unlabeled",
     [client.deviceType, clean(client.os), clean(client.browser)]
       .filter((part) => part !== undefined)
       .join(", "),
   ].join(": ");
+}
+
+export function formatSecurityAlert(alert: SecurityAlert, host: string): string {
+  const { client } = alert;
+  const device = describeDevice(client);
   const ip = clean(client.ipAddress) ?? "unknown";
   const lines =
     alert.kind === "session-paired"
@@ -98,37 +109,41 @@ export function formatSecurityAlert(alert: SecurityAlert, host: string): string 
   ].join("\n");
 }
 
+const REVOKE_HINT = "Not you? Revoke it in Settings → Connections.";
+const NEW_NETWORK_PREFIX = "new-network-";
+/** Events kept on the shared card; the title still counts all of them. */
+const NEW_NETWORK_EVENTS = 5;
+
 /**
  * Plain-text card for the in-app notification bell. Unlike the Slack text it has
  * no markup, so client-supplied labels need no escaping beyond `clean`'s trimming.
  */
-export function formatSecurityNotification(alert: SecurityAlert, host: string) {
-  const { client } = alert;
-  const device = [
-    clean(client.label) ? `"${clean(client.label)}"` : "unlabeled",
-    [client.deviceType, clean(client.os), clean(client.browser)]
-      .filter((part) => part !== undefined)
-      .join(", "),
-  ].join(": ");
-  const ip = clean(client.ipAddress) ?? "unknown";
-  const paired = alert.kind === "session-paired";
+function formatPairedNotification(alert: SecurityAlert, host: string) {
   return {
-    title: paired ? "New device connected to T3 Code" : "T3 Code session connected from a new IP",
+    title: "New device connected to T3 Code",
     body: [
-      `Device: ${device}`,
-      paired ? `IP: ${ip}` : `IP: ${ip} (previously ${clean(alert.previousIp) ?? "unknown"})`,
+      `Device: ${describeDevice(alert.client)}`,
+      `IP: ${clean(alert.client.ipAddress) ?? "unknown"}`,
       `Session: ${alert.sessionId.slice(0, 8)} (${alert.method}) on ${clean(host)}`,
-      "Not you? Revoke it in Settings → Connections.",
+      REVOKE_HINT,
     ].join("\n"),
   };
 }
 
-// Pairing is one card per session. A new-IP alert can repeat for the same
-// session, and a resolved card is never reopened, so each gets its own id.
-const notificationSourceId = (alert: SecurityAlert, nowMillis: number) =>
-  alert.kind === "session-paired"
-    ? `paired-${alert.sessionId}`
-    : `new-ip-${alert.sessionId}-${nowMillis}`;
+/** One card for all new networks: newest event first, below it those `open` already listed. */
+function formatNewNetworkNotification(
+  alert: SecurityAlert & { readonly kind: "new-client-ip" },
+  at: string,
+  count: number,
+  open: { readonly body: string } | undefined,
+) {
+  const event = `${at.slice(0, 16).replace("T", " ")} UTC: ${describeDevice(alert.client)}, from ${clean(alert.client.ipAddress) ?? "unknown"} (before: ${clean(alert.previousIp) ?? "unknown"}), session ${alert.sessionId.slice(0, 8)}`;
+  const earlier = (open?.body.split("\n") ?? []).filter((line) => line !== REVOKE_HINT);
+  return {
+    title: `Known devices on a new network: ${count}`,
+    body: [event, ...earlier.slice(0, NEW_NETWORK_EVENTS - 1), REVOKE_HINT].join("\n"),
+  };
+}
 
 function shellInvocation(command: string, platform: NodeJS.Platform, comSpec: string | undefined) {
   return platform === "win32"
@@ -226,21 +241,60 @@ const make = Effect.gen(function* () {
       { concurrency: "unbounded", discard: true },
     );
 
+  // Reads the open card and replaces it, so two alerts must not interleave.
+  const cardLock = yield* Semaphore.make(1);
+
+  // Pairing is one card per session. New networks share one card: clients announce only ids they
+  // have not seen, so each event takes a new id, carries the count over and resolves the old card.
+  const upsertCard = Effect.fn("SecurityAlerts.upsertCard")(function* (
+    service: NotificationService["Service"],
+    alert: SecurityAlert,
+  ) {
+    if (alert.kind === "session-paired") {
+      return yield* service.upsert({
+        source: "security",
+        sourceId: `paired-${alert.sessionId}`,
+        request: {
+          kind: "security",
+          ...formatPairedNotification(alert, host),
+          bodyTrust: "external",
+        },
+      });
+    }
+    if (alert.knownNetwork) return;
+    const now = yield* DateTime.now;
+    const open = (yield* service.list()).notifications.find(
+      (card) => card.source === "security" && card.sourceId.startsWith(NEW_NETWORK_PREFIX),
+    );
+    const count = Number(/\d+/.exec(open?.title ?? "")?.[0] ?? 0) + 1;
+    yield* service.upsert({
+      source: "security",
+      sourceId: `${NEW_NETWORK_PREFIX}${count}-${DateTime.toEpochMillis(now)}`,
+      request: {
+        kind: "security",
+        ...formatNewNetworkNotification(alert, DateTime.formatIso(now), count, open),
+        bodyTrust: "external",
+      },
+    });
+    if (open !== undefined) {
+      yield* service.resolve({
+        source: "security",
+        sourceId: open.sourceId,
+        request: { resolution: "external" },
+      });
+    }
+  });
+
   const postNotification = (alert: SecurityAlert) =>
     Option.match(notifications, {
       onNone: () => Effect.void,
-      onSome: Effect.fn("SecurityAlerts.postNotification")(
-        function* (service) {
-          const card = formatSecurityNotification(alert, host);
-          yield* service.upsert({
-            source: "security",
-            sourceId: notificationSourceId(alert, yield* Clock.currentTimeMillis),
-            request: { kind: "security", ...card, bodyTrust: "external" },
-          });
-        },
-        Effect.catch((error) => logDeliveryFailure("notification", error._tag)),
-        Effect.catchDefect(() => logDeliveryFailure("notification", "defect")),
-      ),
+      onSome: (service) =>
+        cardLock
+          .withPermits(1)(upsertCard(service, alert))
+          .pipe(
+            Effect.catch((error) => logDeliveryFailure("notification", error._tag)),
+            Effect.catchDefect(() => logDeliveryFailure("notification", "defect")),
+          ),
     });
 
   const notify: SecurityAlerts["Service"]["notify"] = (alert) => {

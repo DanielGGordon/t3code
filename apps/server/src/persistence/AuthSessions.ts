@@ -129,6 +129,17 @@ export interface AuthSessionClientIpObservation {
   readonly isNew: boolean;
   /** The address the session was most recently seen from before this one, if any. */
   readonly previousIp: string | null;
+  /** True when this session was already seen from the same network, such as a phone changing cells. */
+  readonly knownNetwork: boolean;
+}
+
+/** An address's /16 (IPv4) or /32 (IPv6): carriers move a device around inside blocks this size. */
+export function networkOf(ipAddress: string): string {
+  const address = ipAddress.toLowerCase().replace(/^::ffff:(?=[\d.]+$)/, "");
+  const ipv4 = /^(\d+\.\d+)\.\d+\.\d+$/.exec(address);
+  if (ipv4) return ipv4[1]!;
+  const [first, second] = address.split(":");
+  return first && second ? `${first}:${second}` : address;
 }
 
 export class AuthSessionRepository extends Context.Service<
@@ -392,7 +403,7 @@ export const make = Effect.gen(function* () {
       `,
   });
 
-  const findLatestClientIpRow = SqlSchema.findOneOption({
+  const listClientIpRows = SqlSchema.findAll({
     Request: RecordAuthSessionClientIpInput,
     Result: Schema.Struct({ ipAddress: Schema.String }),
     execute: ({ sessionId }) =>
@@ -401,7 +412,6 @@ export const make = Effect.gen(function* () {
         FROM auth_session_client_ips
         WHERE session_id = ${sessionId}
         ORDER BY last_seen_at DESC
-        LIMIT 1
       `,
   });
 
@@ -656,14 +666,15 @@ export const make = Effect.gen(function* () {
     "AuthSessionRepository.recordClientIp",
   )(
     function* (input) {
-      const latest = yield* findLatestClientIpRow(input);
+      const seen = yield* listClientIpRows(input);
       const inserted = yield* insertClientIpRow(input);
       if (inserted.length === 0) {
         yield* touchClientIpRow(input);
       }
       return {
         isNew: inserted.length > 0,
-        previousIp: Option.isSome(latest) ? latest.value.ipAddress : null,
+        previousIp: seen[0]?.ipAddress ?? null,
+        knownNetwork: seen.some((row) => networkOf(row.ipAddress) === networkOf(input.ipAddress)),
       } satisfies AuthSessionClientIpObservation;
     },
     (effect, input) =>

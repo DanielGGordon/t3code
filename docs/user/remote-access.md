@@ -176,9 +176,11 @@ Manage pairing links and active client sessions in **Settings → Sharing & acce
 ### Alerts for new devices and addresses
 
 The server can notify you when a device pairs, or when a paired session connects
-from an IP address it has not used before. Each alert always appears as a card
-under the bell in T3 Code (see [External notifications](./notifications-api.md)),
-with no setup. To also send it elsewhere, set either or both in the server's
+from an IP address it has not used before. With no setup, each new device gets a
+card under the bell in T3 Code (see [External notifications](./notifications-api.md)).
+Paired devices that turn up on a network they have not used before share one card,
+which counts them and lists the latest; a device that only changes address inside a
+network it already used (a phone changing cells) gets no card. To also send it elsewhere, set either or both in the server's
 environment before starting it:
 
 - `T3CODE_SECURITY_ALERT_WEBHOOK_URL`: receives a JSON `{"text": "…"}` POST, such
