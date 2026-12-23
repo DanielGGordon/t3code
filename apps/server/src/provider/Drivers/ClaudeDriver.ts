@@ -250,14 +250,28 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     );
     // A CLI login outside T3 can change the owner during the cache lifetime or a probe.
     const readAccount = Effect.gen(function* () {
-      if (!(yield* usageAccess)) return undefined;
-      const account = yield* ClaudeResetCredits.readClaudeOauthAccount(accountConfigPath);
+      if (!(yield* usageAccess) || processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim()) return undefined;
+      // Never pair an ID from the token with a different login's workspace.
+      const account =
+        (yield* ClaudeResetCredits.readClaudeTokenOwner(configDir)) ??
+        (yield* ClaudeResetCredits.readClaudeOauthAccount(accountConfigPath));
       const workspaceId = account?.organizationUuid?.trim() || undefined;
       const id = typeof account?.accountUuid === "string" ? account.accountUuid.trim() : undefined;
       return workspaceId || id
         ? { key: `${capabilitiesCacheKey}\0${workspaceId ?? ""}\0${id ?? ""}`, workspaceId, id }
         : undefined;
-    }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    // The last login a CLI confirmed, so a failed probe of that same login keeps its reading.
+    const confirmedAccount = yield* Ref.make<
+      | {
+          readonly key: string;
+          readonly auth: { readonly email: string; readonly workspaceId: string | undefined };
+        }
+      | undefined
+    >(undefined);
     const lastGoodCapabilities = yield* Ref.make<
       { readonly key: string; readonly capabilities: ClaudeCapabilitiesProbe } | undefined
     >(undefined);
@@ -278,6 +292,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           yield* Ref.set(
             lastGoodCapabilities,
             key && account?.id ? { key, capabilities } : undefined,
+          );
+          yield* Ref.set(
+            confirmedAccount,
+            key && account?.id && capabilities.email
+              ? { key, auth: { email: capabilities.email, workspaceId: account.workspaceId } }
+              : undefined,
           );
           yield* modelRoutes.record(capabilities.models ?? []);
           return { capabilities, cacheable: !!account?.id && !!capabilities.email };
@@ -316,7 +336,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                 (version) =>
                   usageAccess.pipe(
                     Effect.flatMap((allowed) =>
-                      allowed
+                      allowed && !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim()
                         ? ClaudeResetCredits.readClaudeResetCredits(configDir, version)
                         : Effect.undefined,
                     ),
@@ -326,7 +346,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                   ),
               );
               // The separate reset-credit request may outlast the login used for the CLI probe.
-              if (provider.usageLimits && key !== (yield* readAccount)?.key) {
+              if (key !== (yield* readAccount)?.key) {
+                yield* Ref.set(confirmedAccount, undefined);
                 return {
                   ...provider,
                   auth: { status: "unknown" as const },
@@ -336,6 +357,22 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                   }),
                 };
               }
+              if (provider.status === "warning" && provider.auth.status === "unknown") {
+                // Keep the health warning. A verified, unchanged login can still report usage.
+                const confirmed = yield* Ref.get(confirmedAccount);
+                if (confirmed && confirmed.key === key) {
+                  return {
+                    ...provider,
+                    auth: { ...provider.auth, ...confirmed.auth },
+                    usageLimits: makeUnavailableUsageLimits({
+                      checkedAt: provider.checkedAt,
+                      reason: "probeFailed",
+                    }),
+                  };
+                }
+              }
+              if (provider.auth.status !== "authenticated")
+                yield* Ref.set(confirmedAccount, undefined);
               return provider;
             }),
           ),
@@ -367,12 +404,26 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         stateDir,
         "usageOnly",
       ).pipe(Effect.result);
+      if (probed._tag === "Failure") {
+        const confirmed = yield* Ref.get(confirmedAccount);
+        if (
+          confirmed &&
+          confirmed.key === account?.key &&
+          confirmed.key === (yield* readAccount)?.key
+        ) {
+          return {
+            usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }),
+            auth: confirmed.auth,
+          };
+        }
+      }
       if (
         probed._tag === "Failure" ||
         !probed.success.email ||
         account?.key !== (yield* readAccount)?.key
       ) {
         yield* Ref.set(lastGoodCapabilities, undefined);
+        yield* Ref.set(confirmedAccount, undefined);
         yield* Cache.invalidateAll(capabilitiesProbeCache);
         return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
       }
@@ -384,6 +435,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim();
       const workspaceId = usesSavedOAuth ? account?.workspaceId : undefined;
       const auth = { email, workspaceId };
+      yield* Ref.set(confirmedAccount, account?.id ? { key: account.key, auth } : undefined);
       const switchedAccount =
         email.toLowerCase() !== current?.auth.email?.toLowerCase() ||
         workspaceId !== current?.auth.workspaceId;
@@ -407,6 +459,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           ? yield* ClaudeResetCredits.readClaudeResetCredits(configDir, version)
           : undefined;
       if (account?.key !== (yield* readAccount)?.key) {
+        yield* Ref.set(confirmedAccount, undefined);
         return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
       }
       return {
@@ -470,6 +523,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
       onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
         Effect.andThen(Ref.set(lastGoodCapabilities, undefined)),
+        Effect.andThen(Ref.set(confirmedAccount, undefined)),
         Effect.andThen(snapshot.refresh),
         Effect.ignore,
       ),

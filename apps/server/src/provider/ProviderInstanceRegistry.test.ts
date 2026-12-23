@@ -578,10 +578,8 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("scopes Claude's cached, fallback and streamed usage to the signed-in account", () =>
+  it.effect.skipIf(windowsHost)("scopes Claude usage to the signed-in account", () =>
     Effect.gen(function* () {
-      if (yield* HostProcess.isWindows) return;
-
       const fixtures = yield* makeTildeProviderFixtures();
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -675,9 +673,11 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(yield* readProbeCount).toBe(1);
 
       yield* TestClock.adjust("1 second");
+      // The token changed but .claude.json still names the old login.
+      const credentials = path.join(fixtures.claudeHomePath, ".credentials.json");
       yield* fs.writeFileString(
-        accountConfigPath,
-        JSON.stringify({ oauthAccount: { organizationUuid: "org-b", accountUuid: "user-b" } }),
+        credentials,
+        JSON.stringify({ claudeAiOauth: { organizationUuid: "org-b", accountUuid: "user-b" } }),
       );
       yield* setProbeState({
         fail: true,
@@ -750,19 +750,10 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         ...report,
         account: { email: "ACCOUNT-B@example.com", workspaceId: "org-b" },
       });
-      expect((yield* claude!.snapshot.getSnapshot).usageLimits?.windows).toHaveLength(2);
-
-      // A limits-only refresh can fail before the CLI identifies the new login.
+      const reported = (yield* claude!.snapshot.getSnapshot).usageLimits;
+      expect(reported?.windows).toHaveLength(2);
       yield* claude!.snapshot.refreshUsage!();
-      yield* claude!.snapshot.applyUsageLimits({
-        ...report,
-        account: { email: "account-b@example.com", workspaceId: "org-b" },
-      });
-      const unknown = yield* claude!.snapshot.getSnapshot;
-      expect(unknown.usageLimits).toMatchObject({
-        windows: [],
-        unavailable: { reason: "probeFailed" },
-      });
+      expect((yield* claude!.snapshot.getSnapshot).usageLimits).toEqual(reported);
 
       const repeatedFailure = yield* claude!.snapshot.refresh;
       expect(repeatedFailure).toMatchObject({
@@ -774,7 +765,32 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         expect.arrayContaining([expect.objectContaining({ name: "recovered" })]),
       );
       expect(yield* readProbeCount).toBeGreaterThan(sameAccountFailureProbeCount);
-    }).pipe(Effect.provide(layerTest)),
+
+      // A second failed health check keeps the warning and still accepts this login's reports.
+      yield* claude!.snapshot.applyUsageLimits({
+        ...report,
+        account: { email: "account-b@example.com", workspaceId: "org-b" },
+        windows: [{ ...report.windows[0], usedPercent: 24 }],
+      });
+      const updated = yield* claude!.snapshot.getSnapshot;
+      expect(updated.usageLimits?.unavailable).toBeUndefined();
+      expect(updated.usageLimits?.windows.find((w) => w.id === "seven_day")?.usedPercent).toBe(24);
+
+      // A different account in the same organization must lose the previous reading.
+      yield* fs.writeFileString(
+        credentials,
+        JSON.stringify({ claudeAiOauth: { organizationUuid: "org-b", accountUuid: "user-c" } }),
+      );
+      yield* claude!.snapshot.refreshUsage!();
+      yield* claude!.snapshot.applyUsageLimits({
+        ...report,
+        account: { email: "account-b@example.com", workspaceId: "org-b" },
+      });
+      expect((yield* claude!.snapshot.getSnapshot).usageLimits).toMatchObject({
+        windows: [],
+        unavailable: { reason: "probeFailed" },
+      });
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
   );
 
   const makeClaudeResetRegistry = (usageAccess: "allowed" | undefined) =>

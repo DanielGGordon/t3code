@@ -142,7 +142,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     auth: ServerProvider["auth"],
     account: Pick<ServerProvider["auth"], "email" | "workspaceId"> | undefined,
   ) =>
-    auth.status === "authenticated" &&
+    auth.status !== "unauthenticated" &&
     !!account?.email &&
     account.email.toLowerCase() === auth.email?.toLowerCase() &&
     account.workspaceId === auth.workspaceId;
