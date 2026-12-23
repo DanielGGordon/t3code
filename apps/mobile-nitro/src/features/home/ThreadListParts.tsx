@@ -27,7 +27,7 @@ import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme, type Theme } from "../../ui/theme.ts";
-import { alert } from "../../ui/uikit.ts";
+import { alert, chooseOption } from "../../ui/uikit.ts";
 import { ThreadGroupIcon, ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { runThreadGroupHeadingAction, ungroupThreadGroup } from "./threadGroupActions.ts";
 import { chooseCustomSnooze } from "./threadListActions.ts";
@@ -528,6 +528,97 @@ export function ShowMoreRow(props: {
                 msg`${plural({ count }, { one: part`Show ${{ count }} more`, other: part`Show ${{ count }} more` })}`,
               )}
       </Text>
+    </Pressable>
+  );
+}
+
+/** apps/mobile's WokenThreadsRow: snoozes every woken thread in the list again. */
+export function WokenThreadsRow(props: {
+  readonly count: number;
+  readonly blockedCount: number;
+  readonly snoozePresetSettings: ReadonlyArray<SnoozePresetSetting> | undefined;
+  /** Reads the woken threads as the menu shows them; the result snoozes those. */
+  readonly onOpen: () => (snoozedUntil: string) => void;
+  readonly sidebarPane: boolean;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { count, blockedCount } = props;
+  const color = props.sidebarPane ? theme.drawerForegroundMuted : theme.muted;
+  const label = m(
+    msg`${plural(
+      { count },
+      {
+        one: part`Hide ${{ count }} woken thread`,
+        other: part`Hide ${{ count }} woken threads`,
+      },
+    )}`,
+  );
+  const choose = async () => {
+    const snooze = props.onOpen();
+    const presets = resolveThreadListSnoozePresets(
+      { secondary: "snooze", now: new Date().toISOString(), presets: props.snoozePresetSettings },
+      m,
+    );
+    const index = await chooseOption(
+      blockedCount === 0
+        ? m(msg("Snooze until"))
+        : m(
+            msg`${plural(
+              { count: blockedCount },
+              {
+                one: part`${{ count: blockedCount }} more can't be snoozed yet`,
+                other: part`${{ count: blockedCount }} more can't be snoozed yet`,
+              },
+            )}`,
+          ),
+      [
+        ...presets.map((preset) => ({
+          title: preset.whenLabel ? `${preset.label} · ${preset.whenLabel}` : preset.label,
+          selected: false,
+        })),
+        { title: m(msg({ context: "custom snooze time" })`Custom…`), selected: false },
+      ],
+    );
+    if (index === presets.length) {
+      const snoozedUntil = await chooseCustomSnooze();
+      if (snoozedUntil !== undefined) snooze(snoozedUntil);
+      return;
+    }
+    const preset = presets[index];
+    if (preset === undefined) return;
+    const selection = resolveThreadListSnoozeMenuSelection({
+      event: `snooze:${preset.id}`,
+      displayedPresets: presets,
+      now: new Date(),
+      presets: props.snoozePresetSettings,
+      resolve: m,
+    });
+    if (selection._tag === "selected") snooze(selection.preset.snoozedUntil);
+    else if (selection._tag === "expired") {
+      alert(
+        m(msg("Could not snooze thread")),
+        m(msg("That snooze time has passed. Choose another time.")),
+      );
+    }
+  };
+  return (
+    <Pressable
+      onPress={() => void choose()}
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        minHeight: 44,
+        paddingLeft: props.sidebarPane ? SIDEBAR_EDGE_INSET : 20,
+        paddingRight: props.sidebarPane ? SIDEBAR_EDGE_INSET : 20,
+      }}
+    >
+      <Icon name="clock" size={16} color={color} />
+      <Text fontSize={14} fontWeight="medium" color={color} numberOfLines={1} layout={{ flex: 1 }}>
+        {label}
+      </Text>
+      <Icon name="chevron.down" size={13} color={color} />
     </Pressable>
   );
 }

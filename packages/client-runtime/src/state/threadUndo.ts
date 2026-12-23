@@ -1,7 +1,7 @@
 import * as Cause from "effect/Cause";
 import type { AsyncResult } from "effect/reactivity";
 
-import { effectiveSnoozed, type ThreadSnoozeShell } from "./threadSettled.ts";
+import { effectiveSnoozed, threadWokeAt, type ThreadSnoozeShell } from "./threadSettled.ts";
 
 // Shared across hook instances so sidebar, header and menu actions invalidate each other.
 const currentActions = new Map<string, symbol>();
@@ -47,9 +47,15 @@ export function invalidate(kind: string, threadKey: string) {
   notify();
 }
 
+/** A snooze that was already over, which a re-snooze replaced. */
+export interface EndedSnooze {
+  readonly snoozedUntil: string;
+  readonly snoozedAt: string | null;
+}
+
 export type ThreadUndoStep =
   | { readonly action: "unsettle"; readonly restoreUnsettledAt?: string | null }
-  | { readonly action: "unsnooze" }
+  | { readonly action: "unsnooze"; readonly restoreEnded?: EndedSnooze }
   /** `orderKey: null` restores a pin saved without a manual order; omitted pins at the top. */
   | { readonly action: "pin"; readonly orderKey?: string | null }
   | { readonly action: "reorderActive"; readonly orderKey: string }
@@ -87,7 +93,26 @@ export function planThreadUndo(
     if (snoozedUntil != null) {
       return [{ action: "snooze", snoozedUntil }];
     }
-    return [{ action: "unsnooze" }];
+    // A thread that woke early gets its wake as the end, so undo can never put it back to sleep.
+    const wokeAt =
+      thread == null
+        ? null
+        : threadWokeAt(
+            {
+              ...thread,
+              hasPendingApprovals: thread.hasPendingApprovals ?? false,
+              hasPendingUserInput: thread.hasPendingUserInput ?? false,
+            },
+            { now },
+          );
+    return [
+      wokeAt === null
+        ? { action: "unsnooze" }
+        : {
+            action: "unsnooze",
+            restoreEnded: { snoozedUntil: wokeAt, snoozedAt: thread?.snoozedAt ?? null },
+          },
+    ];
   }
   const pin: ThreadUndoStep = {
     action: "pin",

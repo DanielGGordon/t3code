@@ -6329,6 +6329,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       restoredUnsettledAt = parsed.value;
     }
+    let restoredSnooze: { until: DateTime.Utc; at: DateTime.Utc | null } | null = null;
+    if (command.type === "thread.unsnooze" && command.restoreEnded !== undefined) {
+      const until = DateTime.make(command.restoreEnded.snoozedUntil);
+      const at =
+        command.restoreEnded.snoozedAt === null
+          ? Option.some(null)
+          : DateTime.make(command.restoreEnded.snoozedAt);
+      if (Option.isNone(until) || Option.isNone(at)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} ended snooze is not a valid time.`,
+        });
+      }
+      restoredSnooze = { until: until.value, at: at.value };
+    }
     let snoozedUntil: DateTime.Utc | null = null;
     if (command.type === "thread.snooze") {
       const projection = yield* loadSnoozeRecords(command);
@@ -6488,6 +6504,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.unsnooze": {
           const alreadyAwake = thread.snoozedUntil == null;
+          // A message, answer or wake since the re-snooze already ended it, so nothing is restored.
+          if (
+            restoredSnooze !== null &&
+            !alreadyAwake &&
+            DateTime.isLessThanOrEqualTo(restoredSnooze.until, now)
+          ) {
+            return {
+              ...thread,
+              snoozedUntil: restoredSnooze.until,
+              snoozedAt: restoredSnooze.at,
+              updatedAt: now,
+            };
+          }
           return {
             ...thread,
             snoozedUntil: null,

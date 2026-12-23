@@ -364,7 +364,7 @@ export function useThreadListActions(): {
               cancelledOnDevice = ThreadUndo.cancelledOnDevice(value);
             });
           case "unsnooze":
-            return unsnoozeThread(thread);
+            return unsnoozeThread(thread, step.restoreEnded);
           case "pin":
             return pinThread(thread, step.orderKey);
           case "reorderActive": {
@@ -564,7 +564,10 @@ export function useThreadListActions(): {
       snoozeInFlightThreadKeys.current.delete(key);
     });
   };
-  const unsnoozeThread = async (thread: EnvironmentThreadShell) => {
+  const unsnoozeThread = async (
+    thread: EnvironmentThreadShell,
+    restoreEnded?: ThreadUndo.EndedSnooze,
+  ) => {
     if (!checkThreadOperationPermission(m, thread, m(msg("Could not wake thread")), true)) {
       return false;
     }
@@ -593,7 +596,11 @@ export function useThreadListActions(): {
         () =>
           unsnoozeMutation({
             environmentId: thread.environmentId,
-            input: { threadId: thread.id, reason: "user" },
+            input: {
+              threadId: thread.id,
+              reason: "user",
+              ...(restoreEnded ? { restoreEnded } : {}),
+            },
           }),
         (result) => result._tag === "Success",
       );

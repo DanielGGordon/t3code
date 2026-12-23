@@ -3916,6 +3916,10 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     reason: Schema.Literal("user"),
+    // Undo of a re-snooze restores the ended snooze it replaced, so the thread counts as woken again.
+    restoreEnded: Schema.optional(
+      Schema.Struct({ snoozedUntil: IsoDateTime, snoozedAt: Schema.NullOr(IsoDateTime) }),
+    ),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.auto-settle.set"),

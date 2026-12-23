@@ -488,7 +488,7 @@ export function createThreadEnvironmentAtoms<R, E>(
       ThreadShellUpdates.snooze,
     ),
     unsnooze: optimistic.cancelQueued(
-      optimistic.wrap(commands.unsnooze, () => ThreadShellUpdates.unsnooze),
+      optimistic.wrap(commands.unsnooze, ThreadShellUpdates.unsnooze),
       "snooze",
     ),
     setAutoSettle: optimistic.wrap(commands.setAutoSettle, ThreadShellUpdates.setAutoSettle),
