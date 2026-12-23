@@ -663,6 +663,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
             ipAddress: "198.51.100.4",
           },
           previousIp: "203.0.113.7",
+          knownNetwork: false,
         },
       ]);
 
@@ -670,6 +671,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       expect((yield* readIp)[0]?.ip).toBe("203.0.113.7");
       yield* sessions.recordClientConnection(issued.sessionId, { appVersion: "1.4.0" });
       expect((yield* readIp)[0]?.ip).toBe("203.0.113.7");
+
+      // A phone changing cells: a new address in a network this session used before.
+      yield* sessions.recordClientConnection(issued.sessionId, { ipAddress: "203.0.200.1" });
+      expect(alerts[1]).toMatchObject({ kind: "new-client-ip", knownNetwork: true });
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

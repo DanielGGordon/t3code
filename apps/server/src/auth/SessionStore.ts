@@ -746,6 +746,7 @@ export const make = Effect.gen(function* () {
       method: session.value.method,
       client: { ...toAlertClient(session.value.client), ipAddress },
       previousIp: observation.previousIp,
+      knownNetwork: observation.knownNetwork,
     });
   });
 
