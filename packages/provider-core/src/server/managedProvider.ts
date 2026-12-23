@@ -27,7 +27,7 @@ import {
   resolveUsageLimitsAfterProbe,
   usageProbeTime,
 } from "./usageLimits.ts";
-import type { ManagedServerProvider } from "./snapshot.ts";
+import type { ManagedServerProvider, ProviderUsageLimitsReport } from "./snapshot.ts";
 
 interface ProviderSnapshotState {
   readonly snapshot: ServerProvider;
@@ -107,6 +107,10 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly checkUsageLimits?: Effect.Effect<UsageLimitsProbeResult>;
   /** Only combine readings with a verified email and the same workspace. */
   readonly requireUsageAccount?: boolean;
+  /** Lets reports from this login fill in limits whose read failed, such as a rate-limited one. */
+  readonly isConfirmedUsageAccount?: (
+    account: NonNullable<ProviderUsageLimitsReport["account"]>,
+  ) => Effect.Effect<boolean>;
   /** While usage reads probeFailed, the interval reruns only `checkUsageLimits`, not the full check. */
   readonly recoverUsageOnInterval?: boolean;
   /** Rereads shown usage windows on the interval; an undefined result keeps the current reading. */
@@ -441,12 +445,16 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   // Providers call this on every token-usage tick, usually without changing the snapshot.
   const applyUsageLimits: ManagedServerProvider["applyUsageLimits"] = Effect.fnUntraced(
     function* (update) {
+      const confirmed =
+        update.account !== undefined && input.isConfirmedUsageAccount !== undefined
+          ? yield* input.isConfirmedUsageAccount(update.account)
+          : false;
       const snapshotToPublish = yield* Ref.modify(snapshotStateRef, (state) => {
         if (
           input.requireUsageAccount &&
           (!sameUsageAccount(state.snapshot.auth, update.account) ||
             !state.snapshot.usageLimits ||
-            state.snapshot.usageLimits.unavailable)
+            (state.snapshot.usageLimits.unavailable && !confirmed))
         ) {
           return [null, state] as const;
         }

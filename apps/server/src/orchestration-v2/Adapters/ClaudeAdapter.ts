@@ -6332,6 +6332,12 @@ interface ActiveClaudeSubagent {
 const claudeQueryLeftNoSession = (query: ClaudeLiveQueryContext) =>
   !query.resumed && !query.receivedInit;
 
+/** The saved login a Claude process started with. `key` tells apart accounts in one workspace. */
+interface ClaudeUsageAccount {
+  readonly key: string;
+  readonly workspaceId: string | undefined;
+}
+
 interface ClaudeLiveQueryContext {
   // What the process was opened with; a background compaction runs its copy the same way.
   readonly options: ClaudeAgentSdkQueryOptions;
@@ -6341,7 +6347,7 @@ interface ClaudeLiveQueryContext {
   readonly settingsCwd: string | null;
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
-  readonly usageWorkspaceId: string | undefined;
+  readonly usageAccount: ClaudeUsageAccount | undefined;
   readonly queryPolicyKey: string;
   /** Leaves out what may change without ending background work: folders and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
@@ -6865,7 +6871,7 @@ export interface ClaudeAdapterOptions {
   readonly queryRunner: ClaudeAgentSdkQueryRunnerShape;
   readonly scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
-  readonly usageWorkspaceId?: Effect.Effect<string | undefined>;
+  readonly usageAccount?: Effect.Effect<ClaudeUsageAccount | undefined>;
   /**
    * Called with the requested cwd on a process's first init message, after its synchronous
    * SessionStart hooks have run, so cwd-keyed workspace scans can be refreshed.
@@ -13203,7 +13209,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 ...update,
                 account: {
                   email: yield* liveQuery.query.usageEmail ?? Effect.undefined,
-                  workspaceId: liveQuery.usageWorkspaceId,
+                  workspaceId: liveQuery.usageAccount?.workspaceId,
+                  key: liveQuery.usageAccount?.key,
                 },
                 checkedAt: DateTime.formatIso(now),
               });
@@ -16577,7 +16584,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // After MCP setup, restore the launch or resume label until Claude's first message.
           const openPhase = shouldResume ? "resume" : "launch";
           // Read right before opening so an update during startup counts too.
-          const usageWorkspaceId = yield* adapterOptions.usageWorkspaceId ?? Effect.undefined;
+          const usageAccount = yield* adapterOptions.usageAccount ?? Effect.undefined;
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
             Effect.andThen(readProgram),
             Effect.flatMap((program) =>
@@ -16641,7 +16648,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // A new process reads its own compaction point; the old one's is not carried over.
           autoCompactThresholds.delete(nativeThreadId);
           const context: ClaudeLiveQueryContext = {
-            usageWorkspaceId,
+            usageAccount,
             options: queryOptions,
             runtimePolicy: turnInput.runtimePolicy,
             queryPolicy,
@@ -16818,7 +16825,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                         yield* adapterOptions.onSessionInit(
                           reportedCwd,
                           yield* querySession.usageEmail ?? Effect.undefined,
-                          usageWorkspaceId,
+                          usageAccount?.workspaceId,
                         );
                       }
                     }
@@ -19145,7 +19152,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       ClaudeAdapterOptions,
       | "scopedLimitNames"
       | "onUsageLimits"
-      | "usageWorkspaceId"
+      | "usageAccount"
       | "onSessionInit"
       | "modelCatalog"
       | "routeModelCatalog"

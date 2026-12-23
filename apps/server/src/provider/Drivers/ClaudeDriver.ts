@@ -218,7 +218,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           {
             scopedLimitNames,
             onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-            usageWorkspaceId: readAccount.pipe(Effect.map((account) => account?.workspaceId)),
+            usageAccount: readAccount,
             onSessionInit: Effect.fnUntraced(function* (cwd, email, workspaceId) {
               yield* Queue.offer(workspaceRescans, cwd);
               const { auth } = yield* snapshot.getSnapshot;
@@ -487,6 +487,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       checkProvider,
       checkUsageLimits,
       requireUsageAccount: true,
+      isConfirmedUsageAccount: (account) =>
+        Ref.get(confirmedAccount).pipe(
+          Effect.map((confirmed) => !!confirmed && confirmed.key === account.key),
+        ),
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
       awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>

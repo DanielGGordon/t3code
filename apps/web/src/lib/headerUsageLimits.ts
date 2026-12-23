@@ -123,11 +123,8 @@ export function selectCodexUsage(
 }
 
 /**
- * Gemini session/weekly windows from the first enabled Antigravity provider
- * that reports any. Antigravity also reports a shared Claude & GPT allowance;
- * only the Gemini buckets count here. When several Gemini buckets share a
- * kind (Pro and Flash, say) the fullest one wins — it is the one that blocks
- * work first.
+ * Fullest Gemini window of each kind. Match by id: the server labels them plainly "Session" and
+ * "Weekly", beside a separate Claude and GPT allowance.
  */
 export function selectGeminiUsage(
   providers: ReadonlyArray<ServerProvider>,
@@ -138,7 +135,7 @@ export function selectGeminiUsage(
   const fullest = (kind: ServerProviderUsageWindow["kind"]): HeaderCodexWindow | null => {
     let best: ServerProviderUsageWindow | undefined;
     for (const window of windows) {
-      if (window.kind !== kind || !window.label.startsWith("Gemini")) continue;
+      if (window.kind !== kind || !window.id.startsWith("gemini-")) continue;
       if (!best || window.usedPercent > best.usedPercent) best = window;
     }
     return best ? { usedPercent: best.usedPercent, ...resetsAtField(best) } : null;
