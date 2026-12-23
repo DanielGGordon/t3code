@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - fixtures create workspace directories.
+// oxlint-disable effecttsgo/node-builtin-import -- Fixtures create and modify temporary workspaces.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -200,9 +200,9 @@ describe("ClaudeTranscriptSync", () => {
   });
 
   it.effect("honors deletion tombstones, even when the projection row is gone", () => {
-    const { projectsDir, workspace, layer } = fixture();
+    const { projectsDir, workspace, layer, hook } = fixtureWithReadHook(`${SESSION_A}.jsonl`);
     return Effect.gen(function* () {
-      writeTranscript({
+      const session = writeTranscript({
         projectsDir,
         sessionId: SESSION_A,
         cwd: workspace,
@@ -215,24 +215,35 @@ describe("ClaudeTranscriptSync", () => {
       const eventSink = yield* EventSink.EventSinkV2;
       const { thread } = yield* projections.getThreadRecords(threadId, []);
       const deletedAt = DateTime.makeUnsafe("2026-09-02T00:00:00.000Z");
-      yield* eventSink.write({
-        events: [
-          {
-            id: EventId.make("test:delete"),
-            type: "thread.deleted",
-            threadId,
-            occurredAt: deletedAt,
-            payload: { ...thread, deletedAt },
-          },
-        ],
-      });
+      const sql = yield* SqlClient.SqlClient;
+      hook.onRead = eventSink
+        .write({
+          events: [
+            {
+              id: EventId.make("test:delete"),
+              type: "thread.deleted",
+              threadId,
+              occurredAt: deletedAt,
+              payload: { ...thread, deletedAt },
+            },
+          ],
+        })
+        .pipe(
+          Effect.andThen(
+            sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id = ${threadId}`,
+          ),
+          Effect.asVoid,
+          Effect.orDie,
+        );
+      const service = yield* ClaudeTranscriptSync.ClaudeTranscriptSync;
+      NodeFS.appendFileSync(session, "\n"); // Force a read even if the previous sweep cached the file.
       const afterDelete = yield* sync(projectsDir);
+      hook.onRead = undefined;
       assert.strictEqual(afterDelete.counters.skippedDeleted, 1, afterDelete.lines.join("\n"));
 
       // A purged/rebuilt projection must not resurrect it: the event log is the tombstone.
-      const sql = yield* SqlClient.SqlClient;
       yield* sql`DELETE FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}`;
-      const afterPurge = yield* sync(projectsDir);
+      const afterPurge = yield* service.importSession({ projectsDir, session });
       assert.strictEqual(afterPurge.counters.skippedDeleted, 1, afterPurge.lines.join("\n"));
       assert.strictEqual(afterPurge.counters.created, 0);
     }).pipe(Effect.provide(layer));
@@ -451,6 +462,32 @@ describe("ClaudeTranscriptSync", () => {
       assert.isTrue(providerThreadHasImportedNativeHistory(records.providerThreads[0]!));
     }).pipe(Effect.provide(layer));
   });
+  it.effect("keeps messages another thread claimed while the transcript was being read", () => {
+    const { projectsDir, workspace, layer, hook } = fixtureWithReadHook(`${SESSION_A}.jsonl`);
+    return Effect.gen(function* () {
+      writeTranscript({
+        projectsDir,
+        sessionId: SESSION_A,
+        cwd: workspace,
+        messages: baseMessages,
+      });
+      const owner = yield* createThread({ threadId: "native-thread" });
+      const sql = yield* SqlClient.SqlClient;
+      hook.onRead = sql`
+        INSERT OR IGNORE INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+        ) VALUES ('a-u1', ${owner.id}, 'user', 0, '2026-09-01', '2026-09-01', '{}')
+      `.pipe(Effect.asVoid, Effect.orDie);
+
+      const report = yield* sync(projectsDir);
+      assert.strictEqual(report.counters.skippedCopy, 1, report.lines.join("\n"));
+      const [message] = yield* sql<{ readonly thread_id: string }>`
+        SELECT thread_id FROM orchestration_v2_projection_messages WHERE message_id = 'a-u1'
+      `;
+      assert.strictEqual(message?.thread_id, owner.id);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("does not append T3's own turn when T3 starts one during the sweep", () => {
     const { projectsDir, workspace, layer, hook } = fixtureWithReadHook(`${SESSION_A}.jsonl`);
     return Effect.gen(function* () {
