@@ -19,6 +19,7 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import { SidebarAsksItem } from "../asks/SidebarAsksItem";
 import { HOST_STATS_VARIANTS } from "../host-stats/variants";
 import { T3Wordmark } from "../T3Wordmark";
 import {
@@ -353,6 +354,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
+          <SidebarAsksItem />
           <SidebarHostStats />
         </>
       )}

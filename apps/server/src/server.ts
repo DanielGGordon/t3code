@@ -247,6 +247,7 @@ import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as HistoryReads from "./diagnostics/HistoryReads.ts";
 import * as VoiceTranscription from "./voice/VoiceTranscription.ts";
 import { voiceTranscriptionRouteLayer } from "./voice/http.ts";
+import * as Asks from "./fork/Asks.ts";
 import { forkRouteLayer } from "./fork/http.ts";
 import * as NotificationService from "./notifications/NotificationService.ts";
 import { notificationRouteLayer } from "./notifications/http.ts";
@@ -875,6 +876,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Fork: external notifications. One instance serves the inbound HTTP routes and the
   // WebSocket RPCs, so a push reaches every subscriber.
   NotificationService.layer,
+  // Fork: GET /api/fork/asks.
+  Asks.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   Layer.effectDiscard(
     Effect.gen(function* () {

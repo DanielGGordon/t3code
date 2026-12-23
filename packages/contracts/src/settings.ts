@@ -692,6 +692,8 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("TSLA, SPCX, SPY")),
   ),
   headerUsageWeeklyVisible: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Sidebar entry for `/asks`, the list of threads whose last reply asks the user for something.
+  asksPageEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Compact CPU/memory readout for the T3 server host, rendered next to the
   // Settings button in the sidebar footer. Default off; toggled per device
   // from the Features settings page.

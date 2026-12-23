@@ -3,7 +3,14 @@
  * A second process writing v2 events would bypass live publication and race the server's writers, so
  * the server does the work here. Auth: an operate-scoped session.
  */
-import { AuthOrchestrationOperateScope, CommandId, MessageId, ThreadId } from "@t3tools/contracts";
+import {
+  ASKS_ROUTE_PATH,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  CommandId,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,6 +26,7 @@ import { authenticateRawRouteWithScope } from "../http.ts";
 import * as ClaudeResumeBindings from "../import/ClaudeResumeBindings.ts";
 import * as ClaudeTranscriptSync from "../import/ClaudeTranscriptSync.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as Asks from "./Asks.ts";
 import * as Freeze from "./freeze.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
 
@@ -373,7 +381,32 @@ const thawRoute = HttpRouter.add(
   ),
 );
 
+/** `GET /api/fork/asks?hours=72`: `AsksResult`, what agents are waiting on the user for. */
+const asksRoute = HttpRouter.add(
+  "GET",
+  ASKS_ROUTE_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const rawHours = new URL(request.url, "http://localhost").searchParams.get("hours");
+    const hours = rawHours === null ? undefined : Number(rawHours);
+    if (hours !== undefined && !(hours > 0)) {
+      return failure(400, "hours must be a positive number.");
+    }
+    const asks = yield* Asks.Asks;
+    return HttpServerResponse.jsonUnsafe(yield* asks.list(hours === undefined ? {} : { hours }));
+  }).pipe(
+    Effect.catchTags({
+      AsksReadError: (error) => Effect.succeed(failure(500, error.message)),
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
+
 export const forkRouteLayer = Layer.mergeAll(
+  asksRoute,
   claudeImportRoute,
   sessionResetRoute,
   noticeRoute,

@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  ASKS_ROUTE_PATH,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSessionId,
@@ -18,6 +19,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
+import * as Asks from "./Asks.ts";
 import {
   FORK_CLAUDE_IMPORT_ROUTE_PATH,
   FORK_FREEZE_ROUTE_PATH,
@@ -121,6 +123,13 @@ function run(request: Request, calls: Array<unknown>) {
   } as unknown as ScheduledTaskService.ScheduledTaskService["Service"];
   // Nothing is busy: the freeze route only needs a query that returns no rows here.
   const sql = (() => Effect.succeed([])) as unknown as SqlClient.SqlClient;
+  const asks = Asks.Asks.of({
+    list: (input) =>
+      Effect.sync(() => {
+        calls.push({ asks: input });
+        return { rows: [] };
+      }),
+  });
   return Effect.acquireUseRelease(
     Effect.sync(() =>
       HttpRouter.toWebHandler(forkRouteLayer.pipe(Layer.provide(NodeServices.layer)), {
@@ -134,6 +143,7 @@ function run(request: Request, calls: Array<unknown>) {
           Context.make(EnvironmentAuth.EnvironmentAuth, auth).pipe(
             Context.add(ClaudeTranscriptSync.ClaudeTranscriptSync, sync),
             Context.add(ClaudeResumeBindings.ClaudeResumeBindings, bindings),
+            Context.add(Asks.Asks, asks),
             Context.add(ServerLifecycleEvents.ServerLifecycleEvents, lifecycleEvents),
             Context.add(ThreadManagementService.ThreadManagementService, threads),
             Context.add(ScheduledTaskService.ScheduledTaskService, scheduledTasks),
@@ -355,5 +365,24 @@ it.effect("thaw re-enables tasks, nudges stopped threads, and skips the nudge wh
     );
     expect(yield* Effect.promise(() => silent.json())).toEqual({ scheduledTasks: [], nudges: [] });
     expect(calls).toHaveLength(2);
+  }),
+);
+
+it.effect("lists the asks for any session that can read threads", () =>
+  Effect.gen(function* () {
+    const calls: Array<unknown> = [];
+    const get = (query: string, token?: string) =>
+      run(
+        new Request(`http://127.0.0.1${ASKS_ROUTE_PATH}${query}`, {
+          headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+        }),
+        calls,
+      );
+    const ok = yield* get("?hours=24", READ_ONLY_TOKEN);
+    expect(ok.status).toBe(200);
+    expect(yield* Effect.promise(() => ok.json())).toEqual({ rows: [] });
+    expect((yield* get("?hours=soon", READ_ONLY_TOKEN)).status).toBe(400);
+    expect((yield* get("")).status).toBe(401);
+    expect(calls).toEqual([{ asks: { hours: 24 } }]);
   }),
 );
