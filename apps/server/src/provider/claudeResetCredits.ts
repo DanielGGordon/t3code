@@ -19,7 +19,13 @@ const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const COMPLETE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 const Credentials = Schema.Struct({
-  claudeAiOauth: Schema.optional(Schema.Struct({ accessToken: Schema.optional(Schema.String) })),
+  claudeAiOauth: Schema.optional(
+    Schema.Struct({
+      accessToken: Schema.optional(Schema.String),
+      accountUuid: Schema.optional(Schema.Unknown),
+      organizationUuid: Schema.optional(Schema.Unknown),
+    }),
+  ),
 });
 const Config = Schema.Struct({
   oauthAccount: Schema.optional(
@@ -200,6 +206,24 @@ const readAccessToken = Effect.fn("claudeResetCredits.readAccessToken")(function
   return credentials.claudeAiOauth?.accessToken?.trim() || undefined;
 });
 
+/** Who the saved token belongs to. `.claude.json` can still name the login before it. */
+export const readClaudeTokenOwner = Effect.fn("readClaudeTokenOwner")(
+  function* (configDir: string) {
+    if ((yield* HostProcess.Platform) === "darwin") return undefined;
+    const path = yield* Path.Path;
+    const { claudeAiOauth } = yield* readJson(
+      Credentials,
+      path.join(configDir, ".credentials.json"),
+    );
+    const text = (value: unknown) =>
+      typeof value === "string" ? value.trim() || undefined : undefined;
+    const accountUuid = text(claudeAiOauth?.accountUuid);
+    const organizationUuid = text(claudeAiOauth?.organizationUuid);
+    return accountUuid || organizationUuid ? { accountUuid, organizationUuid } : undefined;
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
 const withClaudeHeaders = (token: string, version: string) =>
   HttpClientRequest.setHeaders({
     authorization: `Bearer ${token}`,
@@ -233,11 +257,6 @@ export const readClaudeOauthAccount = (accountConfigPath: string) =>
   readJson(Config, accountConfigPath).pipe(
     Effect.map((config) => config.oauthAccount),
     Effect.orElseSucceed(() => undefined),
-  );
-
-export const readClaudeOrganizationId = (accountConfigPath: string) =>
-  readClaudeOauthAccount(accountConfigPath).pipe(
-    Effect.map((account) => account?.organizationUuid?.trim() || undefined),
   );
 
 export const claudeAccountConfigPath = Effect.fn("claudeAccountConfigPath")(function* (

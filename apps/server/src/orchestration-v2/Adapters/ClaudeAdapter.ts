@@ -2036,6 +2036,13 @@ export const makeClaudeQueryRunner = (
       );
 
       return {
+        // The SDK retains the initialize reply for this process, even after a new login.
+        usageEmail: Effect.promise(() =>
+          queryRuntime.initializationResult().then(
+            (init) => init.account?.email,
+            () => undefined,
+          ),
+        ),
         messages: Stream.fromAsyncIterable(
           claudeQueryMessages(queryRuntime),
           (cause) => cause,
@@ -6028,6 +6035,7 @@ interface ClaudeLiveQueryContext {
   readonly settingsCwd: string | null;
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
+  readonly usageWorkspaceId: string | undefined;
   readonly queryPolicyKey: string;
   readonly queryPolicyKeyWithoutWorkspace: string;
   selection: CompiledClaudeModelSelection;
@@ -6547,11 +6555,16 @@ export interface ClaudeAdapterOptions {
   readonly queryRunner: ClaudeAgentSdkQueryRunnerShape;
   readonly scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
+  readonly usageWorkspaceId?: Effect.Effect<string | undefined>;
   /**
    * Called with the requested cwd on a process's first init message, after its synchronous
    * SessionStart hooks have run, so cwd-keyed workspace scans can be refreshed.
    */
-  readonly onSessionInit?: (cwd: string) => Effect.Effect<void>;
+  readonly onSessionInit?: (
+    cwd: string,
+    email: string | undefined,
+    workspaceId: string | undefined,
+  ) => Effect.Effect<void>;
   /**
    * Applies Claude Code's reported model ids for a turn's cwd, so turns send ids its backend
    * accepts. Defaults to the catalog unchanged.
@@ -12712,6 +12725,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (update && adapterOptions.onUsageLimits) {
               yield* adapterOptions.onUsageLimits({
                 ...update,
+                account: {
+                  email: yield* liveQuery.query.usageEmail ?? Effect.undefined,
+                  workspaceId: liveQuery.usageWorkspaceId,
+                },
                 checkedAt: DateTime.formatIso(now),
               });
             }
@@ -15812,6 +15829,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // After MCP setup, restore the launch or resume label until Claude's first message.
           const openPhase = shouldResume ? "resume" : "launch";
           // Read right before opening so an update during startup counts too.
+          const usageWorkspaceId = yield* adapterOptions.usageWorkspaceId ?? Effect.undefined;
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
             Effect.andThen(readProgram),
             Effect.flatMap((program) =>
@@ -15868,6 +15886,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // A new process reads its own compaction point; the old one's is not carried over.
           autoCompactThresholds.delete(nativeThreadId);
           const context: ClaudeLiveQueryContext = {
+            usageWorkspaceId,
             options: queryOptions,
             queryPolicy,
             nativeThreadId,
@@ -16024,7 +16043,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     if (live) {
                       yield* markOpenedNativeThread(context.nativeThreadId);
                       if (reportedCwd !== null && adapterOptions.onSessionInit) {
-                        yield* adapterOptions.onSessionInit(reportedCwd);
+                        yield* adapterOptions.onSessionInit(
+                          reportedCwd,
+                          yield* querySession.usageEmail ?? Effect.undefined,
+                          usageWorkspaceId,
+                        );
                       }
                     }
                   }
@@ -18319,7 +18342,12 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterOptions,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "usageWorkspaceId"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

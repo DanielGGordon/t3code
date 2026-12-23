@@ -15,6 +15,8 @@ already made, and so anyone reading the fork understands how it diverges.
 
 ## Standing policy
 
+- Claude usage limits follow the signed-in account (`requireUsageAccount`, `readAccount`). Keep this
+  fork-only change on merge until upstream handles account switches itself.
 - **Android / native mobile: taken as-is, not tested.** Since the 2026-07 move to true merges we
   no longer cherry-pick around upstream's mobile work — `apps/mobile` comes in wholesale with each
   sync. We are not investing in the mobile app on this fork: mobile changes are not tested, fixed,
