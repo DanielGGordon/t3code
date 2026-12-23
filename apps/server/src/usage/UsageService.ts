@@ -72,6 +72,7 @@ import {
   readDirectoryVolumeId,
   readPhysicalSourceId,
   readTranscriptRecords,
+  type TranscriptFile,
 } from "./usageTranscriptReader.ts";
 import {
   decodeScanCache,
@@ -103,6 +104,8 @@ const MAX_HOURLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const STALE_TEMP_DIRECTORY_MS = 60 * 60 * 1000;
 
+// Bound new parsing per directory until the client asks for the complete scan.
+const PROVISIONAL_READ_BYTES = 16 * 1024 * 1024;
 const TRANSCRIPT_READ_CONCURRENCY = 4;
 const TRANSCRIPT_DIR_CONCURRENCY = 4;
 const PERSIST_DEBOUNCE_MS = 2_000;
@@ -1578,13 +1581,40 @@ export const make = Effect.gen(function* () {
     readonly files: readonly ScannedFile[] | null;
     /** Every transcript path the walk listed, in walk order, whatever its mtime. */
     readonly walked?: readonly string[];
+    readonly deferredFiles?: true;
     readonly refreshing?: true;
   }
+
+  const previewFiles = (files: readonly TranscriptFile[], provider: UsageProviderKind) => {
+    const changed = files.filter((file) => {
+      const cached = fileCache.get(file.path);
+      return (
+        cached?.provider !== provider ||
+        cached.size !== file.size ||
+        cached.mtimeMs !== file.mtimeMs
+      );
+    });
+    // Compressed size doesn't bound the amount of JSON that must be parsed.
+    const parseBytes = (file: TranscriptFile) =>
+      file.path.endsWith(".jsonl.zst") ? Infinity : file.size;
+    if (changed.reduce((bytes, file) => bytes + parseBytes(file), 0) <= PROVISIONAL_READ_BYTES) {
+      return files;
+    }
+    // Prefer recent activity but keep walk order for cross-file deduplication.
+    let remaining = PROVISIONAL_READ_BYTES;
+    const deferred = new Set<TranscriptFile>();
+    for (const file of changed.sort((a, b) => b.mtimeMs - a.mtimeMs)) {
+      if (parseBytes(file) > remaining) deferred.add(file);
+      else remaining -= file.size;
+    }
+    return files.filter((file) => !deferred.has(file));
+  };
 
   const scanTranscriptDir = Effect.fn("UsageService.scanTranscriptDir")(function* (
     source: TranscriptSource,
     windowStartMs: number,
     fromMemory: boolean,
+    provisional: boolean,
   ) {
     const { provider, format, dir, volumeId, transcriptDirs, physicalSourceId, fileName } = source;
     const identity = {
@@ -1619,6 +1649,8 @@ export const make = Effect.gen(function* () {
         fileName === undefined ? undefined : { fileName },
       ),
     );
+    const selected = provisional ? previewFiles(files, provider) : files;
+    const deferred = selected.length !== files.length;
     const coldReadOwner = { token: {}, paths: [] as string[] };
     const releaseColdReads = () => {
       for (const filePath of coldReadOwner.paths) {
@@ -1627,7 +1659,7 @@ export const make = Effect.gen(function* () {
     };
     const { read, parsedFiles } = yield* Effect.gen(function* () {
       const read = yield* Effect.forEach(
-        files,
+        selected,
         (file) =>
           readFileRecords(file.path, file.size, file.mtimeMs, provider, format, coldReadOwner).pipe(
             Effect.map((result) => ({ path: file.path, ...result })),
@@ -1692,29 +1724,37 @@ export const make = Effect.gen(function* () {
     const unread = failedPaths + read.filter((file) => file.failed).length;
     // The first root holds active transcripts; without it, other roots alone are not complete.
     const primaryMissing = rootPresence[0]?.exists === false;
-    if (unread === 0 && !primaryMissing) {
+    if (!deferred && unread === 0 && !primaryMissing) {
       cover(source, windowStartMs);
       recordFullScan(source, windowStartMs, yield* Clock.currentTimeMillis);
     }
     yield* Effect.annotateCurrentSpan({
       "usage.files": files.length,
+      "usage.files_deferred": files.length - selected.length,
       "usage.files_parsed": read.filter((file) => file.update !== undefined && !file.joined).length,
     });
     return {
       ...identity,
       files: parsedFiles,
       walked,
-      ...(unread > 0
+      ...(deferred
         ? {
             status: "partial",
-            message: `${unread} transcript path(s) could not be read; usage may be incomplete.`,
+            deferredFiles: true,
+            refreshing: true,
+            message: "Loading usage history. Totals are incomplete.",
           }
-        : primaryMissing
+        : unread > 0
           ? {
               status: "partial",
-              message: "Active transcript directory is missing; usage may be incomplete.",
+              message: `${unread} transcript path(s) could not be read; usage may be incomplete.`,
             }
-          : {}),
+          : primaryMissing
+            ? {
+                status: "partial",
+                message: "Active transcript directory is missing; usage may be incomplete.",
+              }
+            : {}),
     } satisfies ScannedDir;
   });
 
@@ -1725,13 +1765,13 @@ export const make = Effect.gen(function* () {
     retentionCutoffMs: number,
     awaitRefresh: boolean,
     transcriptsFromMemory: boolean,
-    scansFromMemory: boolean,
+    provisional: boolean,
     startedAtMs: number,
     maxStaleMs: number | undefined,
   ) {
     let oldestReusedScanAtMs = startedAtMs;
     const scanReadersCouldReuse =
-      !scansFromMemory &&
+      !provisional &&
       maxStaleMs !== undefined &&
       maxStaleMs > 0 &&
       lastScanReaderFreshAtMs > 0 &&
@@ -1751,7 +1791,7 @@ export const make = Effect.gen(function* () {
               windowStartMs,
               retentionCutoffMs,
               awaitRefresh,
-              fromMemory: scansFromMemory,
+              fromMemory: provisional,
               ...(scanReadersCouldReuse && maxStaleMs !== undefined ? { maxStaleMs } : {}),
               stateDir: config.stateDir,
             }),
@@ -1810,6 +1850,7 @@ export const make = Effect.gen(function* () {
               dir,
               windowStartMs,
               transcriptsFromMemory || freshAt !== undefined,
+              provisional,
             );
           },
           { concurrency: TRANSCRIPT_DIR_CONCURRENCY },
@@ -1820,7 +1861,7 @@ export const make = Effect.gen(function* () {
     );
     const flattenedScanDirs = scanDirs.flat();
     if (
-      !scansFromMemory &&
+      !provisional &&
       !scanReadersCouldReuse &&
       !flattenedScanDirs.some(
         (source) =>
@@ -1996,7 +2037,7 @@ export const make = Effect.gen(function* () {
       const resolved = yield* resolveTranscriptDirs(settings, retentionCutoffMs, awaitRefresh).pipe(
         Effect.provideContext(readerContext),
       );
-      // A window no complete scan has read would show partial totals, so every directory must cover it.
+      // Only skip the walk when every directory has a complete scan for this window.
       // Saved files are keyed by path, so two providers reading one directory keep only one parse.
       const allTranscriptDirs = resolved.dirs.flatMap((source) => source.transcriptDirs);
       const fromMemory =
@@ -2012,42 +2053,32 @@ export const make = Effect.gen(function* () {
         (instance) => instance.usageAccess === "allowed" && usageInstanceEnabled(instance),
       );
       const skipsPricing = provisional && !fromMemory && !hasAllowedUsageInstance;
-      const [, collected] = yield* Effect.all(
-        [
-          fromMemory
-            ? loadSavedRates
-            : skipsPricing
-              ? loadSavedRates.pipe(
-                  Effect.andThen(
-                    Effect.suspend(() => (rates.size > 0 ? ensureRates(false) : Effect.void)),
-                  ),
-                )
-              : provisional
-                ? ensureRates(false)
-                : Effect.void,
-          collectDirs(
-            resolved,
-            windowStartMs,
-            settings,
-            retentionCutoffMs,
-            awaitRefresh,
-            fromMemory,
-            provisional,
-            startedAtMs,
-            maxStaleMs,
-          ),
-        ],
-        { concurrency: 2 },
+      const collected = yield* collectDirs(
+        resolved,
+        windowStartMs,
+        settings,
+        retentionCutoffMs,
+        awaitRefresh,
+        fromMemory,
+        provisional,
+        startedAtMs,
+        maxStaleMs,
       );
+      // A bounded preview, like a saved answer, uses local prices. The client's exact
+      // follow-up resolves tiers and checks newly released models against remote prices.
+      const preview = collected.scanned.some((source) => source.deferredFiles);
+      if (provisional && !fromMemory && !preview && (!skipsPricing || rates.size > 0)) {
+        yield* ensureRates(false);
+      }
       return {
         scannedDirs: collected.scanned,
         effectiveScannedAtMs: collected.effectiveScannedAtMs,
-        fromMemory,
+        fromMemory: fromMemory || preview,
         skipsPricing,
       };
     });
     const [{ scannedDirs, effectiveScannedAtMs, fromMemory, skipsPricing }] = yield* Effect.all(
-      [collect, provisional ? Effect.void : ensureRates(false)],
+      [collect, provisional ? loadSavedRates : ensureRates(false)],
       { concurrency: 2 },
     );
 
@@ -2146,7 +2177,7 @@ export const make = Effect.gen(function* () {
     );
     // Usage two transcripts share counts in the first one, so saved files take the order an exact
     // scan reads them in: walked files in walk order, then the directory's deleted files.
-    for (const { provider, dir, transcriptDirs, walked } of fromMemory ? [] : scannedDirs) {
+    for (const { provider, dir, transcriptDirs, walked } of scannedDirs) {
       if (walked === undefined) continue;
       const within = withinDirs(transcriptDirs ?? [dir]);
       const saved = [...fileCache.keys()];

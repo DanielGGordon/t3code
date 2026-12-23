@@ -659,6 +659,9 @@ describe("UsageService", () => {
       });
       yield* Effect.gen(function* () {
         const service = yield* UsageService.make;
+        const preview = yield* service.readSummary({ ...WINDOW, provisional: true });
+        assert.strictEqual(totalOutputTokens(preview), 17);
+        assert.isTrue(preview.sources.some((source) => source.refreshing));
         const first = yield* service.readSummary(WINDOW);
         assert.strictEqual(totalOutputTokens(first), 40);
         assert.strictEqual(
@@ -2008,6 +2011,60 @@ describe("UsageService", () => {
           ),
         );
       }),
+  );
+
+  it.effect("previews recent usage without making a large cold scan look complete", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      const older = NodePath.join(NodePath.dirname(transcript), "older.jsonl");
+      yield* Effect.promise(async () => {
+        // Two files together exceed the preview budget. The older one sorts first on disk.
+        const padding = ('{"output":"' + "x".repeat(1024 * 1024) + '"}\n').repeat(9);
+        await NodeFSP.writeFile(older, padding + claudeLine(1, 5));
+        await NodeFSP.utimes(older, 1785585600, 1785585600);
+        await NodeFSP.writeFile(transcript, padding + claudeLine(2, 7));
+        await NodeFSP.utimes(transcript, 1785589200, 1785589200);
+      });
+      let fetches = 0;
+      yield* Effect.gen(function* () {
+        const service = yield* UsageService.make;
+        const preview = yield* service.readSummary({ ...WINDOW, provisional: true });
+        const source = preview.sources.find((entry) => entry.fingerprint.provider === "claude");
+        assert.strictEqual(totalOutputTokens(preview), 7);
+        assert.strictEqual(source?.status, "partial");
+        assert.isTrue(source?.refreshing);
+        assert.include(source?.message ?? "", "incomplete");
+        assert.strictEqual(fetches, 0);
+
+        const exact = yield* service.readSummary({
+          ...WINDOW,
+          ifRevision: preview.revision,
+          maxStaleMs: 60_000,
+        });
+        assert.strictEqual(totalOutputTokens(exact), 12);
+        assert.isFalse(
+          exact.sources.some((entry) => entry.refreshing || entry.status === "partial"),
+        );
+        assert.strictEqual(fetches, 1);
+        assert.deepStrictEqual(
+          (yield* service.readSummary({ ...WINDOW, awaitRefresh: true })).buckets,
+          exact.buckets,
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerService({
+            prefix: "usage-service-cold-preview",
+            home,
+            settings,
+            ratesDocument: COPY_RATES,
+            onRatesFetch: () => {
+              fetches += 1;
+            },
+          }),
+        ),
+      );
+    }),
   );
 
   it.effect(
