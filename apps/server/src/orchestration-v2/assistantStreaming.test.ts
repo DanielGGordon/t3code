@@ -244,3 +244,27 @@ it.each(paragraphCases)(
     }
   },
 );
+
+it.each(["paragraph", "turn"] as const)(
+  "%s streaming passes on reasoning that has only a token estimate so far",
+  (mode) => {
+    const filter = makeAssistantStreamingFilter(mode, 800);
+    const progress = (estimatedTokens: number) => {
+      const event = reasoning("r", "", true);
+      return { ...event, turnItem: { ...event.turnItem, estimatedTokens } };
+    };
+    const delivered = filter.filter(progress(150), 0);
+    assert.equal(
+      delivered?.type === "turn_item.updated" && delivered.turnItem.type === "reasoning"
+        ? delivered.turnItem.estimatedTokens
+        : undefined,
+      150,
+    );
+    assert.isNotNull(filter.filter(progress(300), 100));
+    assert.equal(filter.nextIdleFlushAt(), null);
+    assert.equal(
+      shown(filter.filter(reasoning("r", "Done thinking.", false), 200)),
+      "Done thinking.",
+    );
+  },
+);

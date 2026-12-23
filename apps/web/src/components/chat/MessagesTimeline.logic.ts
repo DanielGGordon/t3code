@@ -265,6 +265,16 @@ export function workEntryReadOutput(
   return null;
 }
 
+// Claude Opus 5.6 sends a thinking summary only when the block ends; until then the row has
+// only the provider's token estimate.
+function textlessThinkingTokens(entry: WorkLogEntry): number | undefined {
+  const item = entry.projectedItem?.item;
+  if (item?.type !== "reasoning" || !item.streaming || item.text.trim() !== "") return undefined;
+  return item.estimatedTokens !== undefined && item.estimatedTokens > 0
+    ? item.estimatedTokens
+    : undefined;
+}
+
 /** Components pass `useMessages()` so the label follows a language switch. */
 export function liveWorkEntryLabel(
   entry: WorkLogEntry,
@@ -275,10 +285,13 @@ export function liveWorkEntryLabel(
 ) {
   const status = liveActivityToolStatus(entry.toolLifecycleStatus, active);
   if (entry.itemType === "reasoning") {
-    return (
-      entry.detail?.trim().replace(/\s+/g, " ") ||
-      (status === "inProgress" ? resolve(msg("Thinking")) : resolve(msg("Thought")))
-    );
+    const thought = entry.detail?.trim().replace(/\s+/g, " ");
+    if (thought) return thought;
+    if (status !== "inProgress") return resolve(msg("Thought"));
+    const tokens = textlessThinkingTokens(entry);
+    if (tokens === undefined) return resolve(msg("Thinking"));
+    const count = tokens < 1000 ? String(tokens) : `${Math.round(tokens / 1000)}k`;
+    return resolve(msg`Thinking · about ${{ count }} tokens`);
   }
   const toolPresentation = resolveWorkEntryToolPresentation(
     { ...entry, toolLifecycleStatus: status },
@@ -320,7 +333,8 @@ export function workEntryIsVisibleInGroup(
     return Boolean(
       entry.detail?.trim() ||
       (entry.projectedItem?.item.type === "reasoning" &&
-        entry.projectedItem.item.textOmitted === true),
+        entry.projectedItem.item.textOmitted === true) ||
+      textlessThinkingTokens(entry) !== undefined,
     );
   }
   return (

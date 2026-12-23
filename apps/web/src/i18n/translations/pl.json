@@ -5287,6 +5287,7 @@
   "9bbecec926c3b695": "Ponów",
   "de5331276861cb54": "Kopiuj wiadomość",
   "4e61e6a74e395adc": [["count", "plural", { "few": [["path"], " +", ["count"], " więcej"], "many": [["path"], " +", ["count"], " więcej"], "one": [["path"], " +", ["count"], " więcej"], "other": [["path"], " +", ["count"], " więcej"] }]],
+  "fbcf25c63f68ac1c": ["Myślenie · około ", ["count"], " tokenów"],
   "6f026f0cc3933e86": [["count", "plural", { "one": ["Kept the prompt cache warm · ", ["count"], " ping"], "other": ["Kept the prompt cache warm · ", ["count"], " pings"] }]],
   "42b5d2e261922d73": "Zastąpiona próba",
   "c2cd1abeed1da46d": "Kompaktowanie kontekstu",

@@ -713,7 +713,7 @@ export function LiveWorkEntryTimelineRow({
   const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought;
   const thoughtPreview =
     !thoughtIsStatus && row.entry.itemType === "reasoning"
-      ? sliceThoughtPreviewSource(row.entry.detail ?? label)
+      ? sliceThoughtPreviewSource(row.entry.detail || label)
       : null;
 
   return (

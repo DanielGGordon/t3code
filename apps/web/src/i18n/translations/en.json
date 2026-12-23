@@ -4290,6 +4290,7 @@
   "9bbecec926c3b695": "Retry",
   "de5331276861cb54": "Copy message",
   "4e61e6a74e395adc": [["count", "plural", { "one": [["path"], " +", ["count"], " more"], "other": [["path"], " +", ["count"], " more"] }]],
+  "fbcf25c63f68ac1c": ["Thinking · about ", ["count"], " tokens"],
   "6f026f0cc3933e86": [["count", "plural", { "one": ["Kept the prompt cache warm · ", ["count"], " ping"], "other": ["Kept the prompt cache warm · ", ["count"], " pings"] }]],
   "42b5d2e261922d73": "Superseded attempt",
   "c2cd1abeed1da46d": "Context compaction",

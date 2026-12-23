@@ -4542,6 +4542,7 @@
   "9bbecec926c3b695": "Försök igen",
   "de5331276861cb54": "Kopiera meddelande",
   "4e61e6a74e395adc": [["count", "plural", { "one": [["path"], " +", ["count"], " till"], "other": [["path"], " +", ["count"], " till"] }]],
+  "fbcf25c63f68ac1c": ["Tänker · cirka ", ["count"], " token"],
   "6f026f0cc3933e86": [["count", "plural", { "one": ["Kept the prompt cache warm · ", ["count"], " ping"], "other": ["Kept the prompt cache warm · ", ["count"], " pings"] }]],
   "42b5d2e261922d73": "Ersatt försök",
   "c2cd1abeed1da46d": "Kontextkomprimering",

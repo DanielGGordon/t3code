@@ -5181,6 +5181,7 @@
   "9bbecec926c3b695": "Повторить",
   "de5331276861cb54": "Копировать сообщение",
   "4e61e6a74e395adc": [["count", "plural", { "few": [["path"], " и ещё ", ["count"]], "many": [["path"], " и ещё ", ["count"]], "one": [["path"], " и ещё ", ["count"]], "other": [["path"], " и ещё ", ["count"]] }]],
+  "fbcf25c63f68ac1c": ["Думает · около ", ["count"], " токенов"],
   "6f026f0cc3933e86": [["count", "plural", { "one": ["Kept the prompt cache warm · ", ["count"], " ping"], "other": ["Kept the prompt cache warm · ", ["count"], " pings"] }]],
   "42b5d2e261922d73": "Заменённая попытка",
   "c2cd1abeed1da46d": "Сжатие контекста",

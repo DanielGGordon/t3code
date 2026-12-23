@@ -6145,6 +6145,16 @@ function formatClaudeUsageLimitWait(waitMs: number): string {
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }
 
+interface ActiveClaudeReasoningBlock {
+  readonly startedAt: DateTime.Utc;
+  readonly ordinal: number;
+  text: string;
+  estimatedTokens: number;
+  streamedText: boolean;
+  // Emitted as running with no text, so it needs a settling update.
+  shownEmpty: boolean;
+}
+
 interface ActiveClaudeTurnContext {
   retryBudgetFailure?: OrchestrationV2ProviderFailure;
   // Set when the prompt starts or a request goes out; cleared by the turn's next frame.
@@ -6210,10 +6220,7 @@ interface ActiveClaudeTurnContext {
       readonly text: string;
       readonly followsThinking: boolean;
     } | null;
-    readonly blocks: Map<
-      string,
-      { readonly startedAt: DateTime.Utc; readonly ordinal: number; text: string }
-    >;
+    readonly blocks: Map<string, ActiveClaudeReasoningBlock>;
     cutOff?: boolean;
   };
   // Snapshots repeat message_start input, sometimes as zeros, so only fill gaps in streamed usage.
@@ -11283,8 +11290,54 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               startedAt: yield* DateTime.now,
               ordinal: yield* resolveItemOrdinal(context, itemId),
               text: "",
+              estimatedTokens: 0,
+              streamedText: false,
+              shownEmpty: false,
             });
           }
+        });
+        const emitReasoningItem = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+          itemId: string,
+          block: ActiveClaudeReasoningBlock,
+          completed: boolean,
+        ) {
+          const now = yield* DateTime.now;
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CLAUDE_PROVIDER,
+            turnItem: {
+              id: idAllocator.derive.turnItemFromProviderItem({
+                driver: CLAUDE_PROVIDER,
+                nativeItemId: itemId,
+              }),
+              threadId: context.input.threadId,
+              runId: context.input.runId,
+              nodeId: context.input.rootNodeId,
+              providerThreadId: context.input.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef: {
+                driver: CLAUDE_PROVIDER,
+                nativeId: itemId,
+                strength: "strong",
+              },
+              parentItemId: null,
+              ordinal: block.ordinal,
+              type: "reasoning",
+              title: "Thinking",
+              text: block.text,
+              ...(block.estimatedTokens > 0 ? { estimatedTokens: block.estimatedTokens } : {}),
+              streaming: !completed,
+              status: !completed
+                ? "running"
+                : context.reasoning.cutOff === true
+                  ? "interrupted"
+                  : "completed",
+              startedAt: block.startedAt,
+              completedAt: completed ? now : null,
+              updatedAt: now,
+            },
+          });
         });
         const reasoningDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
@@ -11296,42 +11349,39 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const block = context.reasoning.blocks.get(update.itemId);
               if (block === undefined || update.text.length === 0) return;
               block.text = update.text;
-              const now = yield* DateTime.now;
-              yield* emitProviderEvent({
-                type: "turn_item.updated",
-                driver: CLAUDE_PROVIDER,
-                turnItem: {
-                  id: idAllocator.derive.turnItemFromProviderItem({
-                    driver: CLAUDE_PROVIDER,
-                    nativeItemId: update.itemId,
-                  }),
-                  threadId: context.input.threadId,
-                  runId: context.input.runId,
-                  nodeId: context.input.rootNodeId,
-                  providerThreadId: context.input.providerThread.id,
-                  providerTurnId: context.providerTurnId,
-                  nativeItemRef: {
-                    driver: CLAUDE_PROVIDER,
-                    nativeId: update.itemId,
-                    strength: "strong",
-                  },
-                  parentItemId: null,
-                  ordinal: block.ordinal,
-                  type: "reasoning",
-                  title: "Thinking",
-                  text: update.text,
-                  streaming: !update.completed,
-                  status: !update.completed
-                    ? "running"
-                    : context.reasoning.cutOff === true
-                      ? "interrupted"
-                      : "completed",
-                  startedAt: block.startedAt,
-                  completedAt: update.completed ? now : null,
-                  updatedAt: now,
-                },
-              });
+              if (update.completed) block.shownEmpty = false;
+              yield* emitReasoningItem(context, update.itemId, block, update.completed);
             }),
+        });
+        // Claude Opus 5.6 sends a summary only when the block ends, with empty deltas until then.
+        // Their token estimates show the row while it has no text.
+        const reportReasoningProgress = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+          itemId: string,
+          delta: { readonly thinking: string },
+        ) {
+          const block = context.reasoning.blocks.get(itemId);
+          if (block === undefined) return;
+          if (delta.thinking.length > 0) block.streamedText = true;
+          const estimated: unknown = Reflect.get(delta, "estimated_tokens");
+          if (typeof estimated !== "number" || !Number.isInteger(estimated) || estimated <= 0) {
+            return;
+          }
+          block.estimatedTokens += estimated;
+          if (block.streamedText) return;
+          block.shownEmpty = true;
+          yield* emitReasoningItem(context, itemId, block, false);
+        });
+        // A row shown while empty settles even when its block ends without text.
+        const settleEmptyReasoning = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+          itemId?: string,
+        ) {
+          for (const [id, block] of context.reasoning.blocks) {
+            if (!block.shownEmpty || (itemId !== undefined && id !== itemId)) continue;
+            block.shownEmpty = false;
+            yield* emitReasoningItem(context, id, block, true);
+          }
         });
 
         // Fork (thread spend): this turn's cost from the process-cumulative
@@ -11454,6 +11504,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const cutOffStreamedText = Effect.fnUntraced(function* (context: ActiveClaudeTurnContext) {
           context.reasoning.cutOff = true;
           yield* reasoningDeltas.flushTurn(context.nativeTurnId);
+          yield* settleEmptyReasoning(context);
           context.reasoning.cutOff = false;
           for (const item of context.assistant.streamItems.values()) item.status = "interrupted";
           yield* assistantDeltas.flushTurn(context.nativeTurnId);
@@ -11765,6 +11816,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           if (input.status === "completed") {
             yield* reasoningDeltas.flushTurn(input.context.nativeTurnId);
+            yield* settleEmptyReasoning(input.context);
             yield* assistantDeltas.flushTurn(input.context.nativeTurnId);
           } else {
             yield* cutOffStreamedText(input.context);
@@ -13568,6 +13620,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   itemId,
                   delta: event.delta.thinking,
                 });
+                yield* reportReasoningProgress(context, itemId, event.delta);
               }
             } else if (
               event.type === "content_block_start" &&
@@ -13664,6 +13717,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   itemId,
                   emitEmpty: false,
                 });
+                yield* settleEmptyReasoning(context, itemId);
                 reasoning.streamBlocks.delete(event.index);
               }
               const textItemId = context.assistant.streamBlocks.get(event.index);
@@ -13765,6 +13819,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 ...(finalText ? { finalText } : {}),
                 emitEmpty: false,
               });
+              yield* settleEmptyReasoning(context, itemId);
               const previous = context.reasoning.lastThinking;
               // Empty thinking from default display still precedes a pre-tool update.
               context.reasoning.lastThinking = {

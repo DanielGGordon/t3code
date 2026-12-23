@@ -249,6 +249,14 @@ export function makeAssistantStreamingFilter(
       return { delivered: null };
     const message = streamedMessage(event);
     if (!message) return { delivered: event };
+    // Reasoning with no text yet only reports progress (a token estimate), so no mode holds it.
+    if (
+      event.type === "turn_item.updated" &&
+      event.turnItem.type === "reasoning" &&
+      message.streaming &&
+      message.text === ""
+    )
+      return { delivered: event };
     const key = `${event.type}:${message.id}`;
     if (!message.streaming) return { delivered: event, key, track: null };
     if (mode === "turn") return { delivered: null };
