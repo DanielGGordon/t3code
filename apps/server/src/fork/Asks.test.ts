@@ -156,26 +156,54 @@ it.layer(Asks.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))("As
           ["user", 20, "ping", { createdBy: "system" }],
         ],
       });
+      const addRun = (threadId: string, ordinal: number, status: string, messages: number[]) =>
+        Effect.gen(function* () {
+          const runId = `run:${threadId}:${ordinal}`;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs (
+              run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json
+            ) VALUES (${runId}, ${threadId}, ${ordinal}, 'claudeAgent', ${status}, ${at(50)}, ${at(35)}, '{}')`;
+          for (const index of messages) {
+            yield* sql`
+              UPDATE orchestration_v2_projection_messages SET run_id = ${runId}
+              WHERE message_id = ${`${threadId}:${index}`}`;
+          }
+        });
+      for (const status of ["cancelled", "rolled_back"]) {
+        yield* seedThread({
+          id: `kept-${status}`,
+          messages: [
+            ["assistant", 40, tldr("rye or wheat?")],
+            ["user", 30, "rye"],
+          ],
+        });
+        yield* addRun(`kept-${status}`, 2, status, [1]);
+      }
       // Queued while the agent was still working: older than the ask, delivered after it.
       yield* seedThread({
         id: "gone-queued",
         messages: [
           ["user", 50, "rye"],
+          ["user", 45, "and look at the oven too"],
           ["assistant", 40, tldr("rye or wheat?")],
         ],
       });
-      yield* sql`
-        INSERT INTO orchestration_v2_projection_runs (
-          run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json
-        ) VALUES ('run:queued', 'gone-queued', 2, 'claudeAgent', 'completed', ${at(50)}, ${at(35)}, '{}')`;
-      yield* sql`
-        UPDATE orchestration_v2_projection_messages SET run_id = 'run:queued'
-        WHERE message_id = 'gone-queued:0'`;
+      yield* addRun("gone-queued", 2, "completed", [0]);
+      yield* seedThread({
+        id: "gone-workflow-step",
+        payload: { lineage: { relationshipToParent: null, workflowStep: true } },
+        messages: [["assistant", 40, tldr("rye or wheat?")]],
+      });
 
       const { rows } = yield* (yield* Asks.Asks).list({});
       const shown = rows.filter((row) => /^(kept|gone)-/.test(row.threadId));
       expect(shown.map((row) => row.threadId).toSorted()).toEqual(
-        [...Object.keys(automatic).map((id) => `kept-${id}`), "kept-newest-ask"].toSorted(),
+        [
+          ...Object.keys(automatic).map((id) => `kept-${id}`),
+          "kept-newest-ask",
+          "kept-cancelled",
+          "kept-rolled_back",
+        ].toSorted(),
       );
       expect(new Set(shown.map((row) => row.needs))).toEqual(new Set(["rye or wheat?"]));
     }),

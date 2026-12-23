@@ -15,7 +15,7 @@ const BULLET = /^\s*(?:[-*+•]|\d+[.)])\s+/;
 const FIELD_BULLET = /^[-*+•]\s/;
 const FENCE = /^\s*(?:```|~~~)/;
 const NO_ASK =
-  /^(?:nothing|none|nil|n\/a)(?![\w-])|^no(?:pe)?(?: (?:action|decision|input)s?(?: (?:needed|required))?)?\s*(?:[.,;:!]\s|[.,;:!]*$)|^[-–—]?$/i;
+  /^(?:(?:absolutely )?nothing(?! (?:apart from|besides|beyond|except|other than)\b)|none|nil|n\/a)(?![\w-])|^no(?:pe)?(?: (?:further |more )?(?:action|decision|input)s?(?: (?:needed|required))?(?: (?:from you|right now|for now))?)?\s*(?:[.,;:!]\s|[.,;:!]*$)|^[-–—]?$/i;
 
 /** Needs text that says the agent is not waiting: "nothing", "none, it is live", "n/a", "-", "". */
 function isRealAsk(needs: string): boolean {

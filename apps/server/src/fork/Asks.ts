@@ -47,28 +47,29 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const since = DateTime.formatIso(DateTime.makeUnsafe(now - hours * 3_600_000));
       // Messages have no index on date alone, so recent runs pick the threads. `own` is the user's
-      // last message: pings, scheduled prompts, agents, a Slack guest and /compact answer nothing.
-      // The run ordinal counts too: a queued message is older than the reply it follows.
+      // last message: pings, scheduled prompts, agents, a Slack guest and /compact answer nothing,
+      // nor does a message that never ran. A queued one is older than the reply it follows, so its
+      // run's ordinal counts as well as its time.
       const candidates = yield* sql<CandidateRow>`
         WITH recent AS MATERIALIZED (
           SELECT DISTINCT thread_id FROM orchestration_v2_projection_runs
           WHERE COALESCE(completed_at, requested_at) >= ${since}
         ), own AS MATERIALIZED (
-          SELECT recent.thread_id, message.created_at, run.ordinal
+          SELECT message.thread_id, MAX(message.created_at) AS created_at, MAX(run.ordinal) AS ordinal
           FROM recent
-          LEFT JOIN orchestration_v2_projection_messages message ON message.message_id = (
-            SELECT latest.message_id FROM orchestration_v2_projection_messages latest
-            WHERE latest.thread_id = recent.thread_id
-              AND latest.role = 'user'
-              AND json_extract(latest.payload_json, '$.createdBy') = 'user'
-              AND json_extract(latest.payload_json, '$.scheduledTaskId') IS NULL
-              AND json_extract(latest.payload_json, '$.notification') IS NULL
-              AND lower(trim(json_extract(latest.payload_json, '$.text'))) <> '/compact'
-              AND json_extract(latest.payload_json, '$.text') NOT GLOB '<!-- slack * role=guest *'
-            ORDER BY latest.created_at DESC, latest.message_id DESC
-            LIMIT 1
-          )
+          CROSS JOIN orchestration_v2_projection_messages message
+            ON message.thread_id = recent.thread_id
           LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = message.run_id
+          WHERE message.role = 'user'
+            AND json_extract(message.payload_json, '$.createdBy') = 'user'
+            AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
+            AND json_extract(message.payload_json, '$.notification') IS NULL
+            AND lower(trim(json_extract(message.payload_json, '$.text'))) <> '/compact'
+            AND json_extract(message.payload_json, '$.text') NOT GLOB '<!-- slack * role=guest *'
+            AND run.status IS NOT 'rolled_back'
+            AND NOT (run.status IS 'cancelled'
+              AND json_extract(run.payload_json, '$.startedAt') IS NULL)
+          GROUP BY message.thread_id
         )
         SELECT t.thread_id AS "threadId",
                p.title AS "projectTitle",
@@ -76,8 +77,9 @@ const make = Effect.gen(function* () {
                json_extract(t.payload_json, '$.settledOverride') IS 'settled' AS "settled",
                m.updated_at AS "answeredAt",
                json_extract(m.payload_json, '$.text') AS "text"
-        FROM own
-        CROSS JOIN orchestration_v2_projection_threads t ON t.thread_id = own.thread_id
+        FROM recent
+        CROSS JOIN orchestration_v2_projection_threads t ON t.thread_id = recent.thread_id
+        LEFT JOIN own ON own.thread_id = t.thread_id
         CROSS JOIN orchestration_v2_projection_messages m ON m.thread_id = t.thread_id
           AND m.created_at > COALESCE(own.created_at, '')
         LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = m.run_id
@@ -85,6 +87,7 @@ const make = Effect.gen(function* () {
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
           AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+          AND json_extract(t.payload_json, '$.lineage.workflowStep') IS NOT 1
           AND json_type(t.payload_json, '$.delegatedFrom') IS NOT 'object'
           AND m.role = 'assistant'
           AND m.streaming = 0
