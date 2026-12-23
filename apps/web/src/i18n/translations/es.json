@@ -4782,6 +4782,7 @@
   "9bbecec926c3b695": "Reintentar",
   "de5331276861cb54": "Copiar mensaje",
   "4e61e6a74e395adc": [["count", "plural", { "one": [["path"], " y ", ["count"], " más"], "other": [["path"], " y ", ["count"], " más"] }]],
+  "fbcf25c63f68ac1c": ["Pensando · unos ", ["count"], " tokens"],
   "6f026f0cc3933e86": [["count", "plural", { "one": ["Kept the prompt cache warm · ", ["count"], " ping"], "other": ["Kept the prompt cache warm · ", ["count"], " pings"] }]],
   "42b5d2e261922d73": "Intento reemplazado",
   "c2cd1abeed1da46d": "Compactación del contexto",

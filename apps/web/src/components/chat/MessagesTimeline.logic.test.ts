@@ -31,6 +31,7 @@ import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
   liveAnswerPreview,
+  liveWorkEntryLabel,
   deriveMessagesTimelineRowsWithState,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
@@ -4266,6 +4267,53 @@ it("keeps compacted reasoning entries visible in work groups when textOmitted is
       projectedItem: projected,
     }),
   ).toBe(true);
+});
+
+it("shows running thinking without text by its token estimate", () => {
+  const threadId = ThreadId.make("thread-reasoning-estimate");
+  const now = DateTime.makeUnsafe("2026-12-23T00:00:00.000Z");
+  const entryFor = (estimatedTokens: number | undefined, streaming = true): WorkLogEntry => {
+    const item: OrchestrationV2TurnItem = {
+      id: TurnItemId.make("reasoning-estimate"),
+      threadId,
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: streaming ? "running" : "completed",
+      title: "Thinking",
+      startedAt: now,
+      completedAt: streaming ? null : now,
+      updatedAt: now,
+      type: "reasoning",
+      text: "",
+      ...(estimatedTokens === undefined ? {} : { estimatedTokens }),
+      streaming,
+    };
+    return {
+      id: String(item.id),
+      createdAt: "2026-12-23T00:00:00.000Z",
+      label: "Thinking",
+      tone: "thinking",
+      itemType: "reasoning",
+      toolLifecycleStatus: streaming ? "inProgress" : "completed",
+      projectedItem: {
+        position: 0,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: item.id,
+        item,
+      },
+    };
+  };
+  expect(workEntryIsVisibleInGroup(entryFor(24_700))).toBe(true);
+  expect(liveWorkEntryLabel(entryFor(24_700), undefined, true)).toBe("Thinking · about 25k tokens");
+  expect(liveWorkEntryLabel(entryFor(150), undefined, true)).toBe("Thinking · about 150 tokens");
+  expect(workEntryIsVisibleInGroup(entryFor(undefined))).toBe(false);
+  expect(workEntryIsVisibleInGroup(entryFor(24_700, false))).toBe(false);
 });
 
 describe("deferredTurn anchors under toolCallVisibility", () => {

@@ -4952,6 +4952,7 @@
   "9bbecec926c3b695": "Wiederholen",
   "de5331276861cb54": "Nachricht kopieren",
   "4e61e6a74e395adc": [["count", "plural", { "one": [["path"], " +", ["count"], " weitere"], "other": [["path"], " +", ["count"], " weitere"] }]],
+  "fbcf25c63f68ac1c": ["Denkt nach · etwa ", ["count"], " Tokens"],
   "6f026f0cc3933e86": [["count", "plural", { "one": ["Kept the prompt cache warm · ", ["count"], " ping"], "other": ["Kept the prompt cache warm · ", ["count"], " pings"] }]],
   "42b5d2e261922d73": "Ersetzter Versuch",
   "c2cd1abeed1da46d": "Kontextkomprimierung",

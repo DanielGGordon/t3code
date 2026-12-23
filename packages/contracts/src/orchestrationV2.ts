@@ -2384,6 +2384,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       text: Schema.String,
       /** Set on the wire when settled reasoning was clipped to a preview; fetch full text via `getTurnItem`. */
       textOmitted: DedupedBodyMarker,
+      /** The provider's running count of thinking tokens, for progress while no text has arrived. */
+      estimatedTokens: Schema.optional(NonNegativeInt),
       streaming: Schema.Boolean,
     }),
     Schema.Struct({

@@ -6126,6 +6126,70 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each(["completed", "interrupted"] as const)(
+    "shows token estimates for thinking that has no text yet, then settles it when %s",
+    (status) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        yield* h.startTurn("Think hard");
+        const keepalive = (index: number, estimated: number) =>
+          F.streamDelta({
+            type: "content_block_delta",
+            index,
+            delta: { type: "thinking_delta", thinking: "", estimated_tokens: estimated },
+          });
+        yield* h.claude.emitAll([
+          F.streamDelta({ type: "message_start", message: { id: "quiet-message" } }),
+          F.streamDelta({
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "thinking", thinking: "" },
+          }),
+          keepalive(0, 50),
+          keepalive(0, 100),
+          F.streamDelta({
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "thinking_delta", thinking: "Summary at the end", estimated_tokens: 9 },
+          }),
+          F.streamDelta({ type: "content_block_stop", index: 0 }),
+          F.streamDelta({
+            type: "content_block_start",
+            index: 1,
+            content_block: { type: "thinking", thinking: "" },
+          }),
+          keepalive(1, 40),
+          ...(status === "completed"
+            ? [F.streamDelta({ type: "content_block_stop", index: 1 })]
+            : []),
+          F.result({
+            result: "",
+            ...(status === "interrupted" ? { terminalReason: "aborted_streaming" as const } : {}),
+          }),
+        ]);
+        assert.equal((yield* h.awaitTerminal(1)).status, status);
+        const progress = h.harness
+          .eventsOf("turn_item.updated")
+          .flatMap((e) =>
+            e.turnItem.type === "reasoning" && e.turnItem.streaming ? [e.turnItem] : [],
+          )
+          .map((item) => [item.text, item.estimatedTokens]);
+        assert.deepEqual(progress.slice(0, 2), [
+          ["", 50],
+          ["", 150],
+        ]);
+        assert.deepInclude(progress, ["", 40]);
+        const reasoning = h.harness.turnItems().filter((i) => i.type === "reasoning");
+        assert.deepEqual(
+          reasoning.map((i) => [i.text, i.estimatedTokens, i.streaming, i.status]),
+          [
+            ["Summary at the end", 159, false, "completed"],
+            ["", 40, false, status],
+          ],
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #17270 root text_delta frames stream into one item before the completed snapshot
   it.effect("streams Claude assistant text deltas before the completed snapshot", () =>
     Effect.gen(function* () {

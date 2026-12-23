@@ -4813,6 +4813,7 @@
   "9bbecec926c3b695": "Réessayer",
   "de5331276861cb54": "Copier le message",
   "4e61e6a74e395adc": [["count", "plural", { "one": [["path"], " +", ["count"], " autre"], "other": [["path"], " +", ["count"], " autres"] }]],
+  "fbcf25c63f68ac1c": ["Réflexion · environ ", ["count"], " tokens"],
   "6f026f0cc3933e86": [["count", "plural", { "one": ["Kept the prompt cache warm · ", ["count"], " ping"], "other": ["Kept the prompt cache warm · ", ["count"], " pings"] }]],
   "42b5d2e261922d73": "Tentative remplacée",
   "c2cd1abeed1da46d": "Compactage du contexte",
