@@ -784,6 +784,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const fixtures = yield* makeTildeProviderFixtures();
       const marker = path.join(fixtures.claudeHomePath, "redeemed");
       let usageReads = 0;
+      let switchOnRead = false;
       yield* fs.writeFileString(
         path.join(fixtures.claudeHomePath, ".credentials.json"),
         '{"claudeAiOauth":{"accessToken":"fake-token"}}',
@@ -796,6 +797,13 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         Effect.gen(function* () {
           if (request.url.endsWith("/api/oauth/usage")) {
             usageReads += 1;
+            if (switchOnRead) {
+              switchOnRead = false;
+              yield* fs.writeFileString(
+                path.join(fixtures.claudeHomePath, ".claude.json"),
+                '{"oauthAccount":{"organizationUuid":"other-org"}}',
+              );
+            }
             return HttpClientResponse.fromWeb(
               request,
               Response.json({
@@ -808,11 +816,11 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
             );
           }
           if (request.url.endsWith("/reset_rate_limits")) {
-            yield* fs.writeFileString(marker, "redeemed").pipe(Effect.orDie);
+            yield* fs.writeFileString(marker, "redeemed");
             return HttpClientResponse.fromWeb(request, Response.json({ result: "reset" }));
           }
           return HttpClientResponse.fromWeb(request, Response.json({ version: "0.0.0" }));
-        }),
+        }).pipe(Effect.orDie),
       );
       const instanceId = ProviderInstanceId.make("claude_reset");
       const entry: ProviderInstanceConfig = {
@@ -830,7 +838,16 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         drivers: [ClaudeDriver],
         configMap: { [instanceId]: entry },
       }).pipe(Effect.provideService(HttpClient.HttpClient, client));
-      return { registry, mutator, instanceId, entry, usageReads: () => usageReads };
+      return {
+        registry,
+        mutator,
+        instanceId,
+        entry,
+        usageReads: () => usageReads,
+        switchDuringNextRead: () => {
+          switchOnRead = true;
+        },
+      };
     });
 
   it.live.skipIf(windowsHost)(
@@ -859,6 +876,29 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         const after = yield* instance!.snapshot.refresh;
         expect(after.usageLimits?.resetCredits?.nextCreditId).toBe("grant_a");
         expect(after.auth.workspaceId).toBe("fake-org");
+      }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
+  );
+
+  it.live.skipIf(windowsHost)(
+    "drops Claude usage if the login changes while reading reset credits",
+    () =>
+      Effect.gen(function* () {
+        for (const usageOnly of [false, true]) {
+          const { registry, instanceId, switchDuringNextRead } =
+            yield* makeClaudeResetRegistry("allowed");
+          const instance = yield* registry.getInstance(instanceId);
+          const before = yield* instance!.snapshot.refresh;
+          expect(before.usageLimits?.resetCredits?.nextCreditId).toBe("grant_a");
+          switchDuringNextRead();
+          if (usageOnly) yield* instance!.snapshot.refreshUsage!();
+          else yield* instance!.snapshot.refresh;
+          const current = yield* instance!.snapshot.getSnapshot;
+          expect(current.usageLimits).toMatchObject({
+            windows: [],
+            unavailable: { reason: "probeFailed" },
+          });
+          expect(current.usageLimits?.resetCredits).toBeUndefined();
+        }
       }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
   );
 

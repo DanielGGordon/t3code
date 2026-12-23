@@ -296,35 +296,48 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             : Duration.zero,
       },
     );
-    const resolveCapabilities = readAccount.pipe(
-      Effect.flatMap((account) => Cache.get(capabilitiesProbeCache, account?.key)),
-      Effect.map((result) => result?.capabilities),
-    );
-
     const checkProvider = catalogService.refreshInBackground.pipe(
       Effect.andThen(
         modelCatalog.pipe(
-          Effect.flatMap((catalog) =>
-            checkClaudeProviderStatus(
-              effectiveConfig,
-              () => resolveCapabilities,
-              processEnv,
-              stateDir,
-              catalog,
-              scopedLimitNames,
-              // Reset credits need Claude's sign-in token, which T3 reads only with usage access.
-              (version) =>
-                usageAccess.pipe(
-                  Effect.flatMap((allowed) =>
-                    allowed
-                      ? ClaudeResetCredits.readClaudeResetCredits(configDir, version)
-                      : Effect.undefined,
+          Effect.flatMap(
+            Effect.fnUntraced(function* (catalog) {
+              const key = (yield* readAccount)?.key;
+              const provider = yield* checkClaudeProviderStatus(
+                effectiveConfig,
+                () =>
+                  Cache.get(capabilitiesProbeCache, key).pipe(
+                    Effect.map((result) => result?.capabilities),
                   ),
-                  Effect.provideService(HttpClient.HttpClient, httpClient),
-                  Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  Effect.provideService(Path.Path, path),
-                ),
-            ),
+                processEnv,
+                stateDir,
+                catalog,
+                scopedLimitNames,
+                // Reset credits need Claude's sign-in token, which T3 reads only with usage access.
+                (version) =>
+                  usageAccess.pipe(
+                    Effect.flatMap((allowed) =>
+                      allowed
+                        ? ClaudeResetCredits.readClaudeResetCredits(configDir, version)
+                        : Effect.undefined,
+                    ),
+                    Effect.provideService(HttpClient.HttpClient, httpClient),
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    Effect.provideService(Path.Path, path),
+                  ),
+              );
+              // The separate reset-credit request may outlast the login used for the CLI probe.
+              if (provider.usageLimits && key !== (yield* readAccount)?.key) {
+                return {
+                  ...provider,
+                  auth: { status: "unknown" as const },
+                  usageLimits: makeUnavailableUsageLimits({
+                    checkedAt: provider.checkedAt,
+                    reason: "probeFailed",
+                  }),
+                };
+              }
+              return provider;
+            }),
           ),
           Effect.tap((provider) =>
             provider.auth.status === "unauthenticated"
@@ -393,6 +406,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         usesSavedOAuth && !usageLimits.unavailable && version && (yield* usageAccess)
           ? yield* ClaudeResetCredits.readClaudeResetCredits(configDir, version)
           : undefined;
+      if (account?.key !== (yield* readAccount)?.key) {
+        return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
+      }
       return {
         usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
         auth,
