@@ -3560,7 +3560,7 @@ it.effect("starts an agent pull request watch without reading runs Stop cannot h
 );
 
 it.effect(
-  "checks steering once per running attempt and tolerates nested subagents without projections",
+  "checks steering once per running attempt, looks up a chat's parent once, and tolerates nested subagents without projections",
   () => {
     const warnings: Array<unknown> = [];
     const quiescence = Quiescence.makeController();
@@ -3568,8 +3568,14 @@ it.effect(
     const endThreadId = ThreadId.make("thread:after-usage");
     const endRead = Deferred.makeUnsafe<void>();
     let markerReads = 0;
+    let markerParentLookups = 0;
     const layer = makeTestLayer((store) => ({
       ...store,
+      getThread: (threadId) =>
+        Effect.suspend(() => {
+          if (threadId === markerThreadId) markerParentLookups++;
+          return store.getThread(threadId);
+        }),
       getThreadRecords: (threadId, fields, filter) =>
         store.getThreadRecords(threadId, fields, filter).pipe(
           Effect.ensuring(
@@ -3681,6 +3687,39 @@ it.effect(
       yield* Deferred.await(endRead);
       yield* quiescence.awaitIdle;
       assert.equal(markerReads, 2);
+
+      markerParentLookups = 0;
+      yield* eventSink.write({
+        events: ["one", "two", "three"].map((name) => ({
+          id: EventId.make(`event:finished-subagent:${name}`),
+          type: "subagent.updated" as const,
+          threadId: markerThreadId,
+          occurredAt: now,
+          payload: {
+            id: NodeId.make(`node:finished-subagent:${name}`),
+            threadId: markerThreadId,
+            runId: RunId.make("run:marker"),
+            parentNodeId: marker.payload.nodeId,
+            origin: "provider_native" as const,
+            createdBy: "agent" as const,
+            driver: adapter.driver,
+            providerInstanceId: instanceId,
+            providerThreadId: null,
+            childThreadId: null,
+            nativeTaskRef: null,
+            prompt: name,
+            title: name,
+            model: null,
+            status: "completed" as const,
+            result: "done",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        })),
+      });
+      yield* quiescence.awaitIdle;
+      assert.equal(markerParentLookups, 1);
       assert.deepEqual(warnings, []);
     }).pipe(Effect.provide(layer));
   },

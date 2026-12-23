@@ -17927,16 +17927,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   /**
    * Thread lineage and fork origin are immutable, so this
    * is safe to read without holding either thread's dispatch lock.
+   * Every subagent that finishes asks again about the thread it ran in.
    */
+  const threadsWithoutParentTask = new Set<ThreadId>();
   const appOwnedSubagentParentThreadId = Effect.fn("Orchestrator.appOwnedSubagentParentThreadId")(
     function* (childThreadId: ThreadId) {
+      if (threadsWithoutParentTask.has(childThreadId)) return undefined;
       const childThread = yield* projectionStore.getThread(childThreadId);
       const lineage = childThread.lineage;
-      return lineage.relationshipToParent === "subagent" &&
+      if (
+        lineage.relationshipToParent === "subagent" &&
         lineage.parentThreadId !== null &&
         childThread.forkedFrom?.type === "node"
-        ? lineage.parentThreadId
-        : undefined;
+      ) {
+        return lineage.parentThreadId;
+      }
+      threadsWithoutParentTask.add(childThreadId);
+      return undefined;
     },
   );
 
