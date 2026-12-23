@@ -9133,6 +9133,35 @@
   "516ba3b741c07f77": "Invalid terminal launch input",
   "49413c094f376c9d": "This environment could not report usage.",
   "78a3c5c5e2ef4710": "This connection cannot change threads or projects.",
+  "1b5b11b66cfb439c": ["Send “", ["text"], "”? Tap again"],
+  "093ea9f78b523c8e": "Reply sent.",
+  "8a8d2e23c4c6919b": "Asks breadcrumb",
+  "3f5b6ac8970f864c": "How far back to look",
+  "70f2483868cffc5e": "Settled",
+  "72aa52db6b4ca047": "Nothing is waiting on you.",
+  "d3b40e7b15fe7f9d": [
+    "Nothing needed (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "34677ac07ec7ed77": "Could not load what is waiting on you.",
+  "2ef3ee9d57533e14": "Check the connection to your server, then try again.",
+  "71e6bd2e7347057a": "Needs you",
+  "f2826b6e3a9340f8": "3 days",
+  "5e9823c7606a1d11": "14 days",
+  "7806019415edaa60": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread needs you"],
+        "other": [["count"], " threads need you"]
+      }
+    ]
+  ],
   "6299380f954608f7": "Could not reach this environment. Try again.",
   "697606d455431465": "This sign-in link is incomplete",
   "f3232d0fa98c4014": "Close this page and start the sign-in again from your agent.",
@@ -17260,6 +17289,9 @@
     ]
   ],
   "fef2638aa5e797f4": "Show full error",
+  "abf768b40c9cd598": "Add a button at the bottom of the sidebar that counts the threads waiting on you and lists what each one needs. It reads the “Needs from you” line of the TL;DR that ends an agent's last reply.",
+  "16848bd0b6e9def3": "Show the Asks page in the sidebar",
+  "5f430867aedfff70": "Asks page",
   "66900542779613c5": ["\"", ["font"], "\" isn't monospace"],
   "dda62607690bac8e": "Code and terminal need a fixed-width font, so the current font was kept.",
   "6a328224de0502b9": "default",
@@ -21537,6 +21569,7 @@
   "8baf30e2e1f643d1": [["shown"], " of ", ["total"], " projects"],
   "be96f154ff107683": "chats in the last 14 days, pinned first",
   "6c9c018e17eb4bb3": "A to Z",
+  "512c0fd8ae5f4b68": "Archived",
   "8a83a23babb9f5cd": [
     [
       "count",
@@ -21553,15 +21586,18 @@
   "e2e94c7ac24d6da6": "No chats yet",
   "59cb6a1c8df0abff": ["Actions for ", ["project"]],
   "a39800db88f2d5c6": ["Project settings for ", ["project"]],
+  "83676f698f25d60f": ["Unarchive ", ["name"]],
   "e38c6bdb126048de": ["Archive ", ["name"]],
   "46407a6b7d656d95": "Select several",
   "96ea4c2215f5e873": "Best matches",
   "6ebf13ef18a125d4": "Most used",
   "277ea8c739bd3450": "More matches",
   "5ea242a296220841": "All other projects",
+  "9e0e71048f2e77ca": "Archived",
   "fcd14f3717170dae": "Unpin",
   "9f20632581a1de90": "Pin",
   "8a135e63b19b5636": "Settings",
+  "4f10e7a23b9185ea": "Unarchive",
   "c6e1d4f94545dc5a": "Archive",
   "80c048a9aa342fd6": "move",
   "c7c8f2165b78eeea": "open",
@@ -23574,11 +23610,21 @@
     " owner in Source control settings."
   ],
   "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Default (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Default",
   "9074ac3bf0bf490a": [
     "This login is no longer signed in, so ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " uses the default account."
   ],
   "4e1b110c75783939": "Clear override",

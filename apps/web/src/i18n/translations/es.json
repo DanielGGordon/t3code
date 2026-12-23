@@ -9276,6 +9276,35 @@
   "516ba3b741c07f77": "Datos de inicio de terminal no válidos",
   "49413c094f376c9d": "Este entorno no pudo informar del uso.",
   "78a3c5c5e2ef4710": "Esta conexión no puede cambiar hilos ni proyectos.",
+  "1b5b11b66cfb439c": ["¿Enviar «", ["text"], "»? Toca otra vez"],
+  "093ea9f78b523c8e": "Respuesta enviada.",
+  "8a8d2e23c4c6919b": "Ruta de navegación de solicitudes",
+  "3f5b6ac8970f864c": "Periodo a consultar",
+  "70f2483868cffc5e": "Resuelto",
+  "72aa52db6b4ca047": "Nada te está esperando.",
+  "d3b40e7b15fe7f9d": [
+    "Nada necesario (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "34677ac07ec7ed77": "No se pudo cargar lo que te está esperando.",
+  "2ef3ee9d57533e14": "Comprueba la conexión con tu servidor e inténtalo de nuevo.",
+  "71e6bd2e7347057a": "Te necesitan",
+  "f2826b6e3a9340f8": "3 días",
+  "5e9823c7606a1d11": "14 días",
+  "7806019415edaa60": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo te necesita"],
+        "other": [["count"], " hilos te necesitan"]
+      }
+    ]
+  ],
   "6299380f954608f7": "No se pudo acceder a este entorno. Vuelve a intentarlo.",
   "697606d455431465": "Este enlace de inicio de sesión está incompleto",
   "f3232d0fa98c4014": "Cierra esta página y vuelve a iniciar sesión desde tu agente.",
@@ -17457,6 +17486,9 @@
     ]
   ],
   "fef2638aa5e797f4": "Mostrar error completo",
+  "abf768b40c9cd598": "Añade un botón al pie de la barra lateral que cuenta los hilos que te esperan y muestra qué necesitan. Lee la línea «Needs from you» del TL;DR de la última respuesta del agente.",
+  "16848bd0b6e9def3": "Mostrar la página de solicitudes en la barra lateral",
+  "5f430867aedfff70": "Página de solicitudes",
   "66900542779613c5": ["\"", ["font"], "\" no es monoespaciada"],
   "dda62607690bac8e": "El código y la terminal necesitan una fuente de ancho fijo, así que se mantuvo la fuente actual.",
   "6a328224de0502b9": "predeterminada",
@@ -21794,6 +21826,7 @@
   "8baf30e2e1f643d1": [["shown"], " of ", ["total"], " projects"],
   "be96f154ff107683": "chats in the last 14 days, pinned first",
   "6c9c018e17eb4bb3": "A to Z",
+  "512c0fd8ae5f4b68": "Archived",
   "8a83a23babb9f5cd": [
     [
       "count",
@@ -21810,15 +21843,18 @@
   "e2e94c7ac24d6da6": "No chats yet",
   "59cb6a1c8df0abff": ["Actions for ", ["project"]],
   "a39800db88f2d5c6": ["Ajustes del proyecto ", ["project"]],
+  "83676f698f25d60f": ["Unarchive ", ["name"]],
   "e38c6bdb126048de": ["Archive ", ["name"]],
   "46407a6b7d656d95": "Select several",
   "96ea4c2215f5e873": "Best matches",
   "6ebf13ef18a125d4": "Most used",
   "277ea8c739bd3450": "More matches",
   "5ea242a296220841": "All other projects",
+  "9e0e71048f2e77ca": "Archived",
   "fcd14f3717170dae": "Desfijar",
   "9f20632581a1de90": "Fijar",
   "8a135e63b19b5636": "Settings",
+  "4f10e7a23b9185ea": "Unarchive",
   "c6e1d4f94545dc5a": "Archive",
   "80c048a9aa342fd6": "mover",
   "c7c8f2165b78eeea": "open",
@@ -23880,11 +23916,21 @@
     " en la configuración de Control de versiones."
   ],
   "a21254b9f28477f8": ["Cuenta de ", ["label"], " para ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Predeterminada (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Predeterminada (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Predeterminada",
   "9074ac3bf0bf490a": [
     "Este inicio de sesión ya no está activo, así que ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " usa la cuenta predeterminada."
   ],
   "4e1b110c75783939": "Quitar anulación",
