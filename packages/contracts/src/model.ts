@@ -143,8 +143,8 @@ export const DEFAULT_MODEL = "gpt-6.3-astra";
 export const PREFERRED_DEFAULT_CODEX_MODELS: ReadonlyArray<string> = [
   DEFAULT_MODEL,
   "gpt-6-astra",
-  "gpt-5.6-sol",
-  "gpt-5.6-terra",
+  "gpt-6.2-astra",
+  "gpt-6.1-sol",
 ];
 export const DEFAULT_TEXT_GENERATION_MODEL = "gpt-6-luna";
 /** Model every new session starts on until the user picks another default. */
