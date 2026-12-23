@@ -1,5 +1,6 @@
 import { TwoFactorGate } from "../components/auth/TwoFactor";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
+import { reportClientError } from "~/lib/clientErrorReporting";
 import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -44,6 +45,7 @@ import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoo
 import { NotificationCoordinator } from "../components/notifications/NotificationCoordinator";
 import { ServerNoticeToast } from "../components/ServerNoticeToast";
 import { CacheExpiryBanners } from "../components/CacheExpiryBanners";
+import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
@@ -133,6 +135,7 @@ export const Route = createRootRoute({
   },
   component: RootRouteView,
   errorComponent: RootRouteErrorView,
+  onCatch: (error) => reportClientError("router.error", error),
   notFoundComponent: RootRouteNotFoundView,
   head: () => ({
     meta: [{ name: "title", content: APP_DISPLAY_NAME }],
@@ -261,6 +264,7 @@ function RootRouteBranch() {
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
+      {isElectron ? <DesktopHostRequestNotice /> : null}
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       {primaryEnvironmentAuthenticated ? <ServerNoticeToast /> : null}

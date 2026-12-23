@@ -22,16 +22,92 @@ already made, and so anyone reading the fork understands how it diverges.
   sync. We are not investing in the mobile app on this fork: mobile changes are not tested, fixed,
   or maintained here, and resolving a sync never waits on mobile. (Policy updated 2026-10-06 at the
   user's direction; previously "do not pull".)
-- **Telemetry is opt-in (2026-11-30).** Upstream sends product analytics (PostHog via
-  `ingest.t3.codes`) and relay traces (Axiom) unless `T3CODE_TELEMETRY_ENABLED=false`. The fork
-  flips both defaults off: `TelemetryEnvConfig` and the desktop-consent path in
-  `apps/server/src/telemetry/AnalyticsService.ts`, and `isRelayTracingEnabled` in
-  `packages/shared/src/otelEnvironment.ts` (which also gates the desktop renderer and the
-  server's published relay-tracing config). Only `T3CODE_TELEMETRY_ENABLED=true` turns them on.
-  At every sync, re-check those two files keep `false` / `=== true`, and grep upstream's diff for
-  any new `T3CODE_TELEMETRY_ENABLED` default or a new analytics/trace sender.
+- **Telemetry is opt-in (2026-11-30; moved 2026-12-23).** Upstream sends product analytics (PostHog
+  via `ingest.t3.codes`) and relay traces (Axiom) at its Minimal tier by default. Since upstream's
+  tiered telemetry (#56412) every path asks `resolveTelemetryStatus` in
+  `packages/shared/src/otelEnvironment.ts` (server analytics, server and desktop relay tracing, the
+  published relay-tracing config). The fork's gate lives there: unless `T3CODE_TELEMETRY_ENABLED`
+  is an explicit true, the tier is Off and locked, whatever the saved tier or
+  `T3CODE_TELEMETRY_TIER` say. With the opt-in, the saved tier applies (a saved Off stays Off).
+  At every sync, re-check that gate line (`if (!T3CODE_TRUE.includes(enabled)) return locked("off", …)`),
+  and grep upstream's diff for any new telemetry default, tier switch or analytics/trace sender.
 
 ---
+
+## 2026-12-23 — True merge of upstream through `31c16ec5c` (2026-12-23)
+
+1,177 upstream commits since `797aa748f`, done by the `upstream-sync` skill on a scheduled run with
+conflicts split across five parallel subagents (migrations, server, web shell, chat and packages,
+translations). Again mostly fixes and performance (875 `fix`, 228 `perf`). Web-facing highlights:
+
+- tiered telemetry (Off / Minimal / Full in Settings → Privacy & telemetry), kept opt-in here;
+- chat file links open in a dialog; one click opens the thread a message, launch or notice came
+  from;
+- adding a secret to a message from the composer;
+- desktop notifications can skip finished turns;
+- a Labs setting that deletes old tool calls to shrink the database;
+- managed policies from a signed remote file; ML-DSA relay keys for T3 Connect;
+- Claude Opus 5.6 and Sonnet 5.6 in the model list; Cursor SDK 1.7.0;
+- root `engines.node` is now 26.15.1 (security fixes). The server still accepts `>=24.10`, and
+  prod keeps running Node 24 under mise; the only Node-26 APIs used (`StatementSync.stat`,
+  `Uint8Array.fromBase64`) are in tests and in the preview recording page script, which runs in
+  Chromium.
+
+49 files conflicted (no modify/delete), none mobile.
+
+### Migration numbering (offset +4 continues)
+
+Upstream's 170 `TaskFolderBaseBranch` … 179 `ContextHandoffWindowIndex` (10 new) run at fork ids
+**174–183**; `BUILD_MIGRATION_HEAD` is 183. Upstream added no new long, prefetch or
+deadline-breaking ids. The ledger tests (`reconcileMigrationLedger.test.ts`,
+`034_035_ForkMigrationOffset.test.ts`) follow. Rehearsed on a full copy of prod's 15.6 GB
+`statev2.sqlite`: ledger 173 → 183 in 1.4 s, a second run did nothing, `quick_check` ok.
+
+### Resolutions worth knowing
+
+- **Telemetry:** upstream deleted `enabledByDefault` and the flag in `isRelayTracingEnabled`; the
+  fork's opt-in moved into `resolveTelemetryStatus` (see Standing policy). Settings shows the level
+  as "Locked by T3CODE_TELEMETRY_ENABLED" until the host opts in. Upstream's CI detection was dropped
+  as redundant. `docs/user/telemetry.md` and `docs/user/faq.md` say the fork is off by default.
+  `AnalyticsService.test.ts` and `otelEnvironment.test.ts` opt in for upstream's tier tests, plus a
+  test that a saved Full sends nothing without the opt-in.
+- **Orchestrator:** the keep-alive refusal still runs first in `dispatchMessage`, ahead of upstream's
+  answer routing; `dispatchMessage` keeps upstream's `options` and takes `maxPings` after it.
+- **Server launch:** upstream moved the launch into `serverStartup.ts`; the fork's
+  `allowLegacySeed` wrapper moved with it, and the voice transcription layer is re-added in
+  `server.ts`.
+- **SSH device script:** upstream moved it to `device/sshDevice.raw.cjs`; the fork's GPU-less
+  emulator fallback is ported there.
+- **Workspace writes:** the fork's `~/` expansion moved into upstream's new `writeFile` path.
+- **Chat header:** upstream's origin link (`originTitle` / `onOpenOrigin`) replaces the fork's
+  parent-thread link; the fork's context-window and restart-flag props stay.
+- **Composer:** the fork footer keeps its touch "Secure keys" button (now
+  `onClick={() => secureKeysStable()}` since `secureKeys` takes arguments). Upstream's "Add a
+  secret" item reaches the desktop footer through `ComposerAttachButton`; the fork's touch footer
+  has no entry for it yet.
+- **Command palette:** the fork's archived-projects section stays; the fork's "new thread goes to
+  the current thread's project" rule gave way to upstream's target pick (preferred project, then a
+  machine with a ready provider).
+- **Moved helpers:** `NotificationBell.tsx` and `ProjectPickerStage.tsx` import the relative-time
+  helpers from `@t3tools/client-runtime/relative-time`.
+- **Terminal paste:** upstream's stricter macOS rule taken; the fork's Linux Ctrl+V paste kept.
+- **Translations:** a key-wise three-way merge kept 40 fork-only keys per locale; `i18n:generate`
+  then dropped 55 keys nothing uses.
+- **Agent context budget:** re-measured 6972 / 8763 / 66135 (the fork's tools still add 738 bytes).
+
+### Known baseline failures
+
+All of these also fail on a pure `upstream/main` checkout on this box (Node 24.22.1):
+
+- **Server (16):** `ProjectionStore` (9) and `Orchestrator.control-reads` (1) call Node 26's
+  `StatementSync.stat`; `ServerBrowser` (3) and `ServerBrowserPage` (1) need
+  `Uint8Array.fromBase64`; `AntigravityDriver` (1) and `AntigravityRuntimeHealth` (1).
+- **Shared (8):** `openVsxThemes` (3), `vscodeThemeImport` (1), `threadLinks` (3) and
+  `thirdPartyLicenses` (1), all gt-i18n "I18nConfig … not initialized".
+- **Typecheck:** the `markdownLinks.ts` `"inlineMath"` comparison, as before.
+- **Lint:** `check:changed` now lints most of the tree; every error in a fork file the merge
+  touched is on a line unchanged from `origin/main`. Knip lists 43 unused fork exports and
+  upstream's `SidebarProjectScopeMenu.tsx` (the fork uses its own project picker).
 
 ## 2026-12-20 — True merge of upstream through `797aa748f` (2026-12-20)
 
