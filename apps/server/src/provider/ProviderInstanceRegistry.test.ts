@@ -578,7 +578,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("scopes Claude's one-probe fallback to the logged-in organization", () =>
+  it.effect("scopes Claude's cached, fallback and streamed usage to the signed-in account", () =>
     Effect.gen(function* () {
       if (yield* HostProcess.isWindows) return;
 
@@ -591,7 +591,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const fakeClaudePath = path.join(fixtures.claudeHomePath, "claude-probe-recovery.mjs");
       yield* fs.writeFileString(
         accountConfigPath,
-        JSON.stringify({ oauthAccount: { organizationUuid: "org-a" } }),
+        JSON.stringify({ oauthAccount: { organizationUuid: "org-a", accountUuid: "user-a" } }),
       );
       yield* fs.writeFileString(
         fakeClaudePath,
@@ -677,9 +677,8 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       yield* TestClock.adjust("1 second");
       yield* fs.writeFileString(
         accountConfigPath,
-        JSON.stringify({ oauthAccount: { organizationUuid: "org-b" } }),
+        JSON.stringify({ oauthAccount: { organizationUuid: "org-b", accountUuid: "user-b" } }),
       );
-      yield* claude!.invalidateCaches ?? Effect.void;
       yield* setProbeState({
         fail: true,
         command: "recovered",
@@ -712,6 +711,20 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         slashCommands: expect.arrayContaining([expect.objectContaining({ name: "recovered" })]),
       });
       expect(recovered.usageLimits?.unavailable).toBeUndefined();
+      // A CLI opened before the switch is still running, as is one for the same
+      // email in another workspace. Neither may add its weekly limit to this session.
+      const report = {
+        checkedAt: "2026-04-10T00:05:00.000Z",
+        windows: [{ id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 97 }],
+      } as const;
+      for (const account of [
+        { email: "account-a@example.com", workspaceId: "org-b" },
+        { email: "account-b@example.com", workspaceId: "org-a" },
+        { email: undefined, workspaceId: "org-b" },
+      ]) {
+        yield* claude!.snapshot.applyUsageLimits({ ...report, account });
+      }
+      expect((yield* claude!.snapshot.getSnapshot).usageLimits).toEqual(recovered.usageLimits);
       const recoveredProbeCount = yield* readProbeCount;
       expect(recoveredProbeCount).toBeGreaterThan(failedProbeCount);
 
@@ -732,6 +745,24 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(sameAccountFailure.usageLimits?.windows).toEqual(recovered.usageLimits?.windows);
       const sameAccountFailureProbeCount = yield* readProbeCount;
       expect(sameAccountFailureProbeCount).toBeGreaterThan(recoveredProbeCount);
+
+      yield* claude!.snapshot.applyUsageLimits({
+        ...report,
+        account: { email: "ACCOUNT-B@example.com", workspaceId: "org-b" },
+      });
+      expect((yield* claude!.snapshot.getSnapshot).usageLimits?.windows).toHaveLength(2);
+
+      // A limits-only refresh can fail before the CLI identifies the new login.
+      yield* claude!.snapshot.refreshUsage!();
+      yield* claude!.snapshot.applyUsageLimits({
+        ...report,
+        account: { email: "account-b@example.com", workspaceId: "org-b" },
+      });
+      const unknown = yield* claude!.snapshot.getSnapshot;
+      expect(unknown.usageLimits).toMatchObject({
+        windows: [],
+        unavailable: { reason: "probeFailed" },
+      });
 
       const repeatedFailure = yield* claude!.snapshot.refresh;
       expect(repeatedFailure).toMatchObject({

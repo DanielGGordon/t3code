@@ -105,6 +105,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly initialSnapshot: (settings: Settings) => Effect.Effect<ServerProvider>;
   readonly checkProvider: Effect.Effect<ServerProvider, ServerSettingsError>;
   readonly checkUsageLimits?: Effect.Effect<UsageLimitsProbeResult>;
+  /** Only combine readings with a verified email and the same workspace. */
+  readonly requireUsageAccount?: boolean;
   /** While usage reads probeFailed, the interval reruns only `checkUsageLimits`, not the full check. */
   readonly recoverUsageOnInterval?: boolean;
   /** Rereads shown usage windows on the interval; an undefined result keeps the current reading. */
@@ -136,6 +138,14 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   ServerSettingsError,
   Scope.Scope | ProviderHost.ProviderHost
 > {
+  const sameUsageAccount = (
+    auth: ServerProvider["auth"],
+    account: Pick<ServerProvider["auth"], "email" | "workspaceId"> | undefined,
+  ) =>
+    auth.status === "authenticated" &&
+    !!account?.email &&
+    account.email.toLowerCase() === auth.email?.toLowerCase() &&
+    account.workspaceId === auth.workspaceId;
   const host = yield* ProviderHost.ProviderHost;
   const refreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshSemaphore = yield* Semaphore.make(1);
@@ -352,9 +362,10 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
           const previous = state.snapshot.auth;
           const differs = (a: string | undefined, b: string | undefined) =>
             a !== undefined && b !== undefined && a !== b;
-          const switchedAccount =
-            differs(probedSnapshot.auth.email?.toLowerCase(), previous.email?.toLowerCase()) ||
-            differs(probedSnapshot.auth.workspaceId, previous.workspaceId);
+          const switchedAccount = input.requireUsageAccount
+            ? !sameUsageAccount(probedSnapshot.auth, previous)
+            : differs(probedSnapshot.auth.email?.toLowerCase(), previous.email?.toLowerCase()) ||
+              differs(probedSnapshot.auth.workspaceId, previous.workspaceId);
           const usageLimits = switchedAccount
             ? probedSnapshot.usageLimits
             : probedSnapshot.usageLimits === undefined &&
@@ -431,6 +442,14 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   const applyUsageLimits: ManagedServerProvider["applyUsageLimits"] = Effect.fnUntraced(
     function* (update) {
       const snapshotToPublish = yield* Ref.modify(snapshotStateRef, (state) => {
+        if (
+          input.requireUsageAccount &&
+          (!sameUsageAccount(state.snapshot.auth, update.account) ||
+            !state.snapshot.usageLimits ||
+            state.snapshot.usageLimits.unavailable)
+        ) {
+          return [null, state] as const;
+        }
         const complete = update.complete && update.windows.length > 0;
         const previous = state.snapshot.usageLimits;
         const usageLimits = update.needsUsageAccess
@@ -529,10 +548,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         differs(state.snapshot.auth.email?.toLowerCase(), before.auth.email?.toLowerCase()) ||
         differs(state.snapshot.auth.workspaceId, before.auth.workspaceId);
       if (concurrentSwitch) return [null, state] as const;
-      const probedSwitched =
-        probedAuth !== undefined &&
-        (differs(probedAuth.email?.toLowerCase(), state.snapshot.auth.email?.toLowerCase()) ||
-          differs(probedAuth.workspaceId, state.snapshot.auth.workspaceId));
+      const probedSwitched = input.requireUsageAccount
+        ? !sameUsageAccount(state.snapshot.auth, probedAuth)
+        : probedAuth !== undefined &&
+          (differs(probedAuth.email?.toLowerCase(), state.snapshot.auth.email?.toLowerCase()) ||
+            differs(probedAuth.workspaceId, state.snapshot.auth.workspaceId));
       const usageLimits = probedSwitched
         ? probed
         : resolveUsageLimitsAfterProbe({
@@ -601,6 +621,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     const claim = Symbol();
     const release = Ref.update(usageRefreshQueued, (queued) => (queued === claim ? null : queued));
     const checkUsageLimits = input.checkUsageLimits;
+    // Serialize account changes so a slow health check cannot restore a previous login.
+    const semaphore = input.requireUsageAccount ? refreshSemaphore : usageRefreshSemaphore;
     yield* Effect.uninterruptibleMask((restore) =>
       Ref.modify(usageRefreshQueued, (queued) => [queued !== null, queued ?? claim]).pipe(
         Effect.flatMap((held) =>
@@ -608,7 +630,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             ? Effect.void
             : restore(
                 checkUsageLimits
-                  ? usageRefreshSemaphore.withPermits(1)(
+                  ? semaphore.withPermits(1)(
                       release.pipe(Effect.andThen(applyUsageLimitsProbe(checkUsageLimits))),
                     )
                   : refreshSemaphore.withPermits(1)(
