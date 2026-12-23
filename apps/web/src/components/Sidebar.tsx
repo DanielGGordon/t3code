@@ -32,6 +32,11 @@ import {
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
+  resolveWokenThreads,
+  stillWokenThreads,
+  type WokenThread,
+} from "@t3tools/client-runtime/state/thread-woken";
+import {
   asLaunchingThread,
   createInboxReturnTracker,
   inboxActiveOrder,
@@ -152,6 +157,7 @@ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
+import { registerWokenThreads } from "../wokenThreads";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
@@ -287,6 +293,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopePicker } from "./sidebar/SidebarProjectScopePicker";
+import { SidebarWokenThreads } from "./sidebar/SidebarWokenThreads";
 import { TouchSnoozePicker, type TouchSnoozePickerTarget } from "./sidebar/TouchSnoozePicker";
 import {
   composerDraftHasUserContent,
@@ -3054,6 +3061,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   };
 
+  const resolveWoken = (now: string) =>
+    resolveWokenThreads({
+      threads: visibleThreads,
+      now,
+      canTriage: (id) => serverConfigs.has(id) && threadTriagePermitted(id),
+    });
+  const wokenThreads = resolveWoken(snoozeNow);
+  const snoozeWokenThreads = useStableCallback(
+    (shown: ReadonlyArray<WokenThread>, preset: Pick<SnoozePreset, "snoozedUntil">) => {
+      const targets = stillWokenThreads(shown, resolveWoken(new Date().toISOString()));
+      if (targets.length > 0) void snoozeThreads(targets, preset);
+    },
+  );
+  const readWokenOffer = useStableCallback(() => {
+    const { ready } = resolveWoken(new Date().toISOString());
+    return ready[0] === undefined
+      ? null
+      : {
+          count: ready.length,
+          environmentId: ready[0].thread.environmentId,
+          snooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => snoozeWokenThreads(ready, preset),
+        };
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's woken threads in the module-level registry the command palette reads
+  useEffect(() => registerWokenThreads(readWokenOffer), [readWokenOffer]);
+
   // Touch layout's swipe-left snooze picker. Presets resolve when the
   // picker opens so "In 1 hour" is relative to the swipe.
   const [touchSnoozeTarget, setTouchSnoozeTarget] =
@@ -3905,6 +3938,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
+            {isSearchingThreads || showRecentSearches ? null : (
+              <SidebarWokenThreads
+                woken={wokenThreads}
+                touchLayout={touchLayout}
+                timestampFormat={timestampFormat}
+                onSnooze={snoozeWokenThreads}
+              />
+            )}
           </SidebarGroup>
         }
       >

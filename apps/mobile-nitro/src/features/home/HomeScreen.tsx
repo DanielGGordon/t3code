@@ -4,6 +4,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { resolveWokenThreads, stillWokenThreads } from "@t3tools/client-runtime/state/thread-woken";
 import {
   buildThreadListItems,
   canLeadThreadList,
@@ -187,6 +188,7 @@ import {
   ShelfHeader,
   ShowMoreRow,
   ThreadGroupHeader,
+  WokenThreadsRow,
 } from "./ThreadListParts.tsx";
 import {
   rememberActiveThreadSearch,
@@ -244,6 +246,7 @@ type Rows = {
     readonly onPress: () => void;
     readonly sidebarPane: boolean;
   };
+  woken: Parameters<typeof WokenThreadsRow>[0];
   shelf: {
     readonly kind: ShelfKind;
     readonly count: number;
@@ -289,6 +292,7 @@ const chatRenderers: ListRenderers<Rows> = {
     return <ProjectFolderHeader {...headerProps} />;
   },
   projectFolderMore: ({ item }) => <ProjectFolderMoreRow {...item.data} />,
+  woken: ({ item }) => <WokenThreadsRow {...item.data} />,
   shelf: ({ item }) => (
     <ShelfHeader
       kind={item.data.kind}
@@ -426,6 +430,11 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.sidebarPane === right.data.sidebarPane,
   projectFolderMore: (left, right) =>
     left.data.hiddenCount === right.data.hiddenCount &&
+    left.data.sidebarPane === right.data.sidebarPane,
+  woken: (left, right) =>
+    left.data.count === right.data.count &&
+    left.data.blockedCount === right.data.blockedCount &&
+    left.data.snoozePresetSettings === right.data.snoozePresetSettings &&
     left.data.sidebarPane === right.data.sidebarPane,
   shelf: (left, right) =>
     left.data.count === right.data.count &&
@@ -1139,6 +1148,33 @@ function ChatsContent() {
     latestBulkStateRef.current = { selectionMode, deletingSelection, bulkPlan };
   }, [selectionMode, deletingSelection, bulkPlan]);
 
+  const resolveWoken = (at: string) =>
+    resolveWokenThreads({
+      threads: layout.awakeThreads,
+      now: at,
+      canTriage: (id) => snoozeEnvironmentIds.has(id) && operateScopes.get(id)?.denied !== true,
+    });
+  const woken = resolveWoken(now);
+  const wokenCount = selectionMode ? 0 : woken.ready.length;
+  const wokenBlockedCount = woken.blocked.length;
+  const wokenPresetSettings =
+    woken.ready[0] === undefined
+      ? undefined
+      : listEnvironments.snoozePresetsByEnvironmentId.get(woken.ready[0].thread.environmentId);
+  const latestResolveWokenRef = useRef(resolveWoken);
+  useLayoutEffect(() => {
+    latestResolveWokenRef.current = resolveWoken;
+  });
+  // What the menu offered to snooze, so a thread that wakes while it is open is left alone.
+  const openWokenMenu = useCallback(() => {
+    const shown = latestResolveWokenRef.current(new Date().toISOString()).ready;
+    return (snoozedUntil: string) => {
+      const current = latestResolveWokenRef.current(new Date().toISOString());
+      const targets = stillWokenThreads(shown, current);
+      if (targets.length > 0) void Actions.snoozeThreads(targets, snoozedUntil);
+    };
+  }, []);
+
   const startMultiSelect = useCallback(
     (thread?: EnvironmentThreadShell) => {
       if (deletingSelection) return;
@@ -1588,7 +1624,23 @@ function ChatsContent() {
         },
       });
     }
-    const next: ListItem<Rows>[] = [...chips, ...listRows];
+    const wokenRow =
+      wokenCount > 0
+        ? [
+            {
+              type: "woken" as const,
+              key: "woken",
+              data: {
+                count: wokenCount,
+                blockedCount: wokenBlockedCount,
+                snoozePresetSettings: wokenPresetSettings,
+                onOpen: openWokenMenu,
+                sidebarPane: inSidebar,
+              },
+            },
+          ]
+        : [];
+    const next: ListItem<Rows>[] = [...chips, ...wokenRow, ...listRows];
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1647,6 +1699,10 @@ function ChatsContent() {
     hiddenSettledCount,
     olderSettledState,
     showMoreSettled,
+    wokenCount,
+    wokenBlockedCount,
+    wokenPresetSettings,
+    openWokenMenu,
     rows,
     inSidebar,
   ]);

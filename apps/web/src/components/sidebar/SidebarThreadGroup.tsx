@@ -24,8 +24,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
-import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
-import { requestCustomSnooze } from "../customSnoozeDialogStore";
+import { resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import type { ProjectIconColor, ScopedProjectRef, ThreadGroup } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -59,19 +58,20 @@ import {
   TopStatusIcon,
   resolveThreadStatusPresentation,
 } from "./SidebarThreadRow";
+import { SnoozeMenuItems } from "./SnoozeMenuItems";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import {
   Menu,
   MenuItem,
+  MenuItemDetail,
   MenuPopup,
   MenuSeparator,
   MenuTrigger,
   MenuSub,
   MenuSubTrigger,
   MenuSubPopup,
-  MenuItemDetail,
 } from "../ui/menu";
 
 type Thread = EnvironmentThreadShell;
@@ -553,33 +553,12 @@ export function SidebarThreadGroup(props: {
                 <T>Snooze group</T>
               </MenuSubTrigger>
               <MenuSubPopup>
-                {presets.map((preset) => (
-                  <MenuItem
-                    key={preset.id}
-                    onClick={() => {
-                      const choice = pickSnoozePreset(
-                        presets,
-                        preset.id,
-                        props.timestampFormat,
-                        environmentId,
-                        m,
-                      );
-                      if (choice) props.onSnooze(choice);
-                    }}
-                  >
-                    {preset.label}
-                    <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
-                  </MenuItem>
-                ))}
-                {presets.length ? <MenuSeparator /> : null}
-                <MenuItem
-                  onClick={async () => {
-                    const choice = await requestCustomSnooze();
-                    if (choice) props.onSnooze(choice);
-                  }}
-                >
-                  <T>Custom…</T>
-                </MenuItem>
+                <SnoozeMenuItems
+                  presets={presets}
+                  timestampFormat={props.timestampFormat}
+                  environmentId={environmentId}
+                  onSnooze={props.onSnooze}
+                />
               </MenuSubPopup>
             </MenuSub>
           )}

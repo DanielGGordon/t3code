@@ -1,5 +1,8 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { readWokenThreads } from "../wokenThreads";
+import { requestCustomSnooze } from "./customSnoozeDialogStore";
+import { pickSnoozePreset, resolveSnoozePresets } from "./Sidebar.snooze";
 import { type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
@@ -63,6 +66,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   AppWindowIcon,
+  AlarmClockIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowLeftIcon,
@@ -564,6 +568,8 @@ function OpenCommandPaletteDialog(props: {
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const [openedAt] = useState(() => new Date());
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -1751,6 +1757,63 @@ function OpenCommandPaletteDialog(props: {
       description: gt`An agent investigates a T3 Code problem and helps file an issue`,
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
+    });
+  }
+
+  const wokenThreads = readWokenThreads();
+  if (wokenThreads !== null) {
+    const { count, environmentId: presetEnvironmentId, snooze } = wokenThreads;
+    const presets = resolveSnoozePresets(openedAt, timestampFormat, presetEnvironmentId, messages);
+    actionItems.push({
+      kind: "submenu",
+      value: "action:snooze-woken-threads",
+      searchTerms: ["hide all woken threads", "snooze again", "resnooze", "re-snooze", "woke"],
+      title: gt`${plural(
+        { count },
+        {
+          one: part`Hide ${{ count }} woken thread`,
+          other: part`Hide ${{ count }} woken threads`,
+        },
+      )}`,
+      icon: <AlarmClockIcon className={ITEM_ICON_CLASS} />,
+      addonIcon: <AlarmClockIcon className={ADDON_ICON_CLASS} />,
+      groups: [
+        {
+          value: "snooze-woken-threads",
+          label: gt`Snooze until`,
+          items: [
+            ...presets.map((preset) => ({
+              kind: "action" as const,
+              value: `action:snooze-woken-threads:${preset.id}`,
+              searchTerms: [],
+              title: preset.label,
+              ...(preset.whenLabel ? { description: preset.whenLabel } : {}),
+              icon: <AlarmClockIcon className={ITEM_ICON_CLASS} />,
+              run: async () => {
+                const picked = pickSnoozePreset(
+                  presets,
+                  preset.id,
+                  timestampFormat,
+                  presetEnvironmentId,
+                  messages,
+                );
+                if (picked) snooze(picked);
+              },
+            })),
+            {
+              kind: "action" as const,
+              value: "action:snooze-woken-threads:custom",
+              searchTerms: [],
+              title: gt`Custom…`,
+              icon: <AlarmClockIcon className={ITEM_ICON_CLASS} />,
+              run: async () => {
+                const choice = await requestCustomSnooze();
+                if (choice) snooze(choice);
+              },
+            },
+          ],
+        },
+      ],
     });
   }
 

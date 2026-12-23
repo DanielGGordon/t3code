@@ -9,6 +9,7 @@ import type {
   SetThreadGroupInput,
   SnoozeThreadInput,
   UnsettleThreadInput,
+  UnsnoozeThreadInput,
   UpdateThreadMetadataInput,
 } from "../operations/commands.ts";
 import type { ThreadShellUpdate } from "./threadCommandQueue.ts";
@@ -66,11 +67,15 @@ export const snooze =
           snoozedAt: now,
         };
 
-export const unsnooze: ThreadShellUpdate = (thread) => ({
-  ...thread,
-  snoozedUntil: null,
-  snoozedAt: null,
-});
+export const unsnooze =
+  (input: Pick<UnsnoozeThreadInput, "restoreEnded">): ThreadShellUpdate =>
+  (thread) => ({
+    ...thread,
+    snoozedUntil: input.restoreEnded ? DateTime.makeUnsafe(input.restoreEnded.snoozedUntil) : null,
+    snoozedAt: input.restoreEnded?.snoozedAt
+      ? DateTime.makeUnsafe(input.restoreEnded.snoozedAt)
+      : null,
+  });
 
 export const setAutoSettle =
   (input: Pick<SetThreadAutoSettleInput, "enabled">): ThreadShellUpdate =>

@@ -138,6 +138,7 @@ import {
   useThreadListSelection,
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
+import { WokenThreadsRow } from "../threads/WokenThreadsRow";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -1056,6 +1057,18 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
+      {selectionMode ? null : (
+        <WokenThreadsRow
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          threads={threadListLayout.awakeThreads}
+          now={now}
+          snoozeEnvironmentIds={snoozeEnvironmentIds}
+          rowPermissionsByEnvironmentId={rowPermissionsByEnvironmentId}
+          resolvedSnoozePresets={resolvedSnoozePresets}
+          snoozePresetsByEnvironmentId={snoozePresetsByEnvironmentId}
+          snoozeThreads={props.bulkActions.snoozeThreads}
+        />
+      )}
     </>
   );
 

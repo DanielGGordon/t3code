@@ -135,6 +135,7 @@ export interface SnoozeThreadInput extends ThreadCommandInput {
 
 export interface UnsnoozeThreadInput extends ThreadCommandInput {
   readonly reason: "user";
+  readonly restoreEnded?: { readonly snoozedUntil: string; readonly snoozedAt: string | null };
 }
 
 export interface VisitThreadInput extends ThreadCommandInput {
@@ -804,6 +805,7 @@ export const unsnoozeThread = Effect.fn("EnvironmentCommands.unsnoozeThread")(fu
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     reason: input.reason,
+    ...(input.restoreEnded === undefined ? {} : { restoreEnded: input.restoreEnded }),
   });
 });
 

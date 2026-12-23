@@ -1159,7 +1159,7 @@ export function useThreadActions() {
     });
   };
 
-  const unsnoozeThread = async (target: ScopedThreadRef) => {
+  const unsnoozeThread = async (target: ScopedThreadRef, restoreEnded?: ThreadUndo.EndedSnooze) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1173,7 +1173,11 @@ export function useThreadActions() {
     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
     return unsnoozeThreadMutation({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, reason: "user" },
+      input: {
+        threadId: target.threadId,
+        reason: "user",
+        ...(restoreEnded ? { restoreEnded } : {}),
+      },
     });
   };
 
@@ -1241,7 +1245,7 @@ export function useThreadActions() {
             return result;
           }
           case "unsnooze":
-            return unsnoozeThread(target);
+            return unsnoozeThread(target, step.restoreEnded);
           case "pin":
             return sendPin(target, step.orderKey === undefined ? {} : { orderKey: step.orderKey });
           case "reorderActive":

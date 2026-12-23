@@ -118,6 +118,7 @@ import { RecentSearchList } from "../home/RecentSearchList";
 import { useRememberThreadSearch } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useThreadListSelection } from "./ThreadListSelectionBar";
+import { WokenThreadsRow } from "./WokenThreadsRow";
 
 type SidebarListItem =
   | ThreadListRowItem
@@ -818,6 +819,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }}
     />
   );
+  const wokenThreadsRow = selectionMode ? null : (
+    <WokenThreadsRow
+      pane="sidebar"
+      threads={threadListLayout.awakeThreads}
+      now={now}
+      snoozeEnvironmentIds={snoozeEnvironmentIds}
+      rowPermissionsByEnvironmentId={rowPermissionsByEnvironmentId}
+      resolvedSnoozePresets={resolvedSnoozePresets}
+      snoozePresetsByEnvironmentId={snoozePresetsByEnvironmentId}
+      snoozeThreads={threadListActions.snoozeThreads}
+    />
+  );
   const showAddEnvironment =
     !catalogState.isLoadingConnections &&
     !catalogState.hasReadyEnvironment &&
@@ -913,6 +926,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={wokenThreadsRow}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -977,6 +991,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={wokenThreadsRow}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

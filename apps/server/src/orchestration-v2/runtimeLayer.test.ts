@@ -2422,6 +2422,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         commandId: CommandId.make("runtime-async-question-resnooze"),
       });
       assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).thread.snoozedAt, now);
+      // Undoing that re-snooze puts the ended one back, so the thread still counts as woken.
+      yield* orchestrator.dispatch({
+        type: "thread.unsnooze",
+        commandId: CommandId.make("runtime-async-question-undo-resnooze"),
+        threadId,
+        reason: "user",
+        restoreEnded: {
+          snoozedUntil: DateTime.formatIso(priorSnooze),
+          snoozedAt: DateTime.formatIso(priorSnooze),
+        },
+      });
+      const undone = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.deepEqual([undone.snoozedUntil, undone.snoozedAt], [priorSnooze, priorSnooze]);
       yield* orchestrator.dispatch({
         type: "thread.unsnooze",
         commandId: CommandId.make("runtime-async-question-wake"),

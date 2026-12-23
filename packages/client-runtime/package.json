@@ -161,6 +161,7 @@
     "./state/thread-groups": "./src/state/threadGroups.ts",
     "./state/thread-list": "./src/state/threadList.ts",
     "./state/thread-selection": "./src/state/threadSelection.ts",
+    "./state/thread-woken": "./src/state/threadWoken.ts",
     "./state/thread-status": "./src/state/threadStatus.ts",
     "./state/thread-list-environments": "./src/state/threadListEnvironments.ts",
     "./state/saved-drafts": "./src/state/savedDrafts.ts",

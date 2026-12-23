@@ -104,6 +104,8 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 Customize presets in **Settings → Threads → Snooze options** (durations like `3 hours` or times like `9:00 PM tomorrow`), or pick **Snooze → Custom…** for an exact date/time or duration. **Snooze → Indefinitely** keeps a thread snoozed until you wake it (it still wakes early on approvals, questions, errors, or new messages). Choose **Wake thread** to bring a thread back early.
 
+**Hide woken threads** (fork): While threads in the list have woken, a **Hide 9 woken threads** row sits under the search. Open it and pick a time to snooze all of them again, including pinned threads, running threads (which keep running) and ones you already opened. It follows your project and environment filter. Threads that cannot snooze yet, such as one waiting for an approval, stay. **Undo** brings the row back. On web and desktop the command palette has it too: search for "resnooze".
+
 ## Link a pull request
 
 The server automatically links open PRs matching an unsettled thread's branch. On web/desktop, right-click any PR link in a thread and choose **Link to thread** or **Unlink from thread** to override it.

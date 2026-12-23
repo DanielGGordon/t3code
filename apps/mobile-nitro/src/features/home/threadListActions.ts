@@ -215,7 +215,7 @@ async function runUndoPlan(
             },
           });
         case "unsnooze":
-          return unsnoozeThread(thread);
+          return unsnoozeThread(thread, step.restoreEnded);
         case "pin":
           return pinThread(thread, step.orderKey);
         case "reorderActive": {
@@ -490,7 +490,7 @@ export async function snoozeThread(input: Thread, snoozedUntil: string) {
   }
 }
 
-export async function unsnoozeThread(input: Thread) {
+export async function unsnoozeThread(input: Thread, restoreEnded?: ThreadUndo.EndedSnooze) {
   const thread = liveThread(input);
   const title = m(msg("Could not wake thread"));
   if (!checkPermission(thread, title, true)) return false;
@@ -514,7 +514,10 @@ export async function unsnoozeThread(input: Thread) {
     const result = await runAtomCommand(
       appAtomRegistry,
       threadEnvironment.unsnooze,
-      { environmentId: thread.environmentId, input: { threadId: thread.id, reason: "user" } },
+      {
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id, reason: "user", ...(restoreEnded ? { restoreEnded } : {}) },
+      },
       { reportFailure: false },
     );
     if (result._tag === "Failure") {

@@ -36,7 +36,7 @@ import {
 import {
   canSnooze,
   effectiveSnoozed,
-  resolveSnoozePresets,
+  resolveSnoozePreset,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -821,7 +821,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         );
         return;
       }
-      const preset = resolveSnoozePresets(now).find((candidate) => candidate.id === "hour");
+      const preset = resolveSnoozePreset({ kind: "after", minutes: 60 }, now);
       if (!preset) return;
       void snoozeThread(activeThreadRef, preset.snoozedUntil).then(
         toastThreadActionFailure("Failed to snooze thread"),

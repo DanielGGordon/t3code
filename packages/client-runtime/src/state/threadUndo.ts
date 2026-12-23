@@ -47,9 +47,15 @@ export function invalidate(kind: string, threadKey: string) {
   notify();
 }
 
+/** A snooze that was already over, which a re-snooze replaced. */
+export interface EndedSnooze {
+  readonly snoozedUntil: string;
+  readonly snoozedAt: string | null;
+}
+
 export type ThreadUndoStep =
   | { readonly action: "unsettle"; readonly restoreUnsettledAt?: string | null }
-  | { readonly action: "unsnooze" }
+  | { readonly action: "unsnooze"; readonly restoreEnded?: EndedSnooze }
   /** `orderKey: null` restores a pin saved without a manual order; omitted pins at the top. */
   | { readonly action: "pin"; readonly orderKey?: string | null }
   | { readonly action: "reorderActive"; readonly orderKey: string }
@@ -87,7 +93,17 @@ export function planThreadUndo(
     if (snoozedUntil != null) {
       return [{ action: "snooze", snoozedUntil }];
     }
-    return [{ action: "unsnooze" }];
+    return [
+      thread?.snoozedUntil == null
+        ? { action: "unsnooze" }
+        : {
+            action: "unsnooze",
+            restoreEnded: {
+              snoozedUntil: thread.snoozedUntil,
+              snoozedAt: thread.snoozedAt ?? null,
+            },
+          },
+    ];
   }
   const pin: ThreadUndoStep = {
     action: "pin",
