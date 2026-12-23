@@ -53,13 +53,6 @@ export function SidebarWokenThreads(props: {
             other: part`${{ count: blockedCount }} more can't be snoozed yet`,
           },
         )}`;
-  const face = (
-    <>
-      <AlarmClockIcon />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      <ChevronDownIcon />
-    </>
-  );
 
   if (props.touchLayout) {
     return (
@@ -76,7 +69,8 @@ export function SidebarWokenThreads(props: {
             })
           }
         >
-          {face}
+          <AlarmClockIcon />
+          <span>{label}</span>
         </SidebarMenuButton>
         <TouchSnoozePicker
           target={touchTarget}
@@ -98,7 +92,9 @@ export function SidebarWokenThreads(props: {
       <MenuTrigger
         render={<SidebarMenuButton type="button" size="sm" data-testid="sidebar-woken-threads" />}
       >
-        {face}
+        <AlarmClockIcon />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <ChevronDownIcon />
       </MenuTrigger>
       <MenuPopup side="bottom" align="start">
         <MenuGroup>
