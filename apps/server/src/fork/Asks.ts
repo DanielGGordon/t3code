@@ -46,11 +46,9 @@ const make = Effect.gen(function* () {
       const hours = Math.min(Math.max(input.hours ?? ASKS_DEFAULT_HOURS, 1), MAX_HOURS);
       const now = yield* Clock.currentTimeMillis;
       const since = DateTime.formatIso(DateTime.makeUnsafe(now - hours * 3_600_000));
-      // Runs pick the threads and the messages are read per thread through their index: messages
-      // have no index on date alone, and scanning them takes seconds on a large database.
-      // `own` is the user's last message: pings, scheduled prompts, agents, a Slack guest and
-      // /compact answer nothing. A queued message is older than the reply it follows, so its run's
-      // ordinal counts as well as its time.
+      // Messages have no index on date alone, so recent runs pick the threads. `own` is the user's
+      // last message: pings, scheduled prompts, agents, a Slack guest and /compact answer nothing.
+      // The run ordinal counts too: a queued message is older than the reply it follows.
       const candidates = yield* sql<CandidateRow>`
         WITH recent AS MATERIALIZED (
           SELECT DISTINCT thread_id FROM orchestration_v2_projection_runs

@@ -12,6 +12,7 @@ const HEADING = /^[\s>#*_-]*TL;?DR\b[\s:*_—–-]*(.*)$/i;
 const LABEL =
   /^\s*(?<bullet>[-*+•]\s+)?[*_]*(?:(?<status>status)|needs?(?:\s+from)?\s+(?:you|dan))[*_]*\s*:[*_]*\s*(?<value>.*)$/i;
 const BULLET = /^\s*(?:[-*+•]|\d+[.)])\s+/;
+const FIELD_BULLET = /^[-*+•]\s/;
 const FENCE = /^\s*(?:```|~~~)/;
 const NO_ASK =
   /^(?:nothing|none|nil|n\/a)(?![\w-])|^no(?:pe)?(?: (?:action|decision|input)s?(?: (?:needed|required))?)?\s*(?:[.,;:!]\s|[.,;:!]*$)|^[-–—]?$/i;
@@ -50,8 +51,8 @@ function parseBlock(lines: ReadonlyArray<string>): Tldr | null {
       const isBullet = BULLET.test(line);
       const indented = /^\s/.test(line);
       if (afterBlank && !indented && !(isBullet && !labelIsBullet) && current.length > 0) break;
-      if (isBullet && !indented && labelIsBullet && current.length > 0) {
-        // A sibling bullet such as "- **Next:** ..." is another field of the block.
+      if (FIELD_BULLET.test(line) && labelIsBullet && current.length > 0) {
+        // A sibling bullet such as "- **Next:** ..." is another field; "2. ..." is a second question.
         current = null;
       } else if (isBullet || current.length === 0) {
         current.push(stripMarkdown(line));

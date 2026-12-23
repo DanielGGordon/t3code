@@ -27,6 +27,9 @@ it("keeps a wrapped line and a list of options, and stops at another field", () 
     "**TL;DR**\n- **Status:** ready\n- **Needs from you:** choose one:\n  - keep it\n  - drop it\n- **Next:** I ship it",
   );
   expect(tldr?.needs).toBe("choose one:\n- keep it\n- drop it");
+  expect(extractTldr(`${block("1. Before 7 am?")}\n2. Cancel on rain?\n- **Next:** x`)?.needs).toBe(
+    "1. Before 7 am?\n2. Cancel on rain?",
+  );
 });
 
 it.each([
