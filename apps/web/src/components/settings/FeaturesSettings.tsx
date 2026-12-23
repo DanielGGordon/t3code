@@ -4,6 +4,7 @@ import {
   FileKeyIcon,
   GitBranchIcon,
   KeyboardIcon,
+  MessageCircleQuestionIcon,
   SmartphoneIcon,
   TabletSmartphoneIcon,
   PlayIcon,
@@ -101,6 +102,7 @@ export function FeaturesSettingsPanel() {
     composerKeyboardOnDemand: s.composerKeyboardOnDemand,
     touchLayout: s.touchLayout,
     touchLayoutOnPhones: s.touchLayoutOnPhones,
+    asksPageEnabled: s.asksPageEnabled,
     sidebarHostStatsVisible: s.sidebarHostStatsVisible,
     sidebarHostStatsStyle: s.sidebarHostStatsStyle,
   }));
@@ -276,6 +278,22 @@ export function FeaturesSettingsPanel() {
                 updateSettings({ composerAutoRuntimeModeVisible: checked })
               }
               aria-label="Offer the Auto runtime mode in the composer"
+            />
+          }
+        />
+        <SettingsRow
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <MessageCircleQuestionIcon className="size-3.5" />
+              Asks page
+            </span>
+          }
+          description="Add a button at the bottom of the sidebar that counts the threads waiting on you and lists what each one needs. It reads the “Needs from you” line of the TL;DR that ends an agent's last reply."
+          control={
+            <Switch
+              checked={settings.asksPageEnabled}
+              onCheckedChange={(checked) => updateSettings({ asksPageEnabled: checked })}
+              aria-label="Show the Asks page in the sidebar"
             />
           }
         />

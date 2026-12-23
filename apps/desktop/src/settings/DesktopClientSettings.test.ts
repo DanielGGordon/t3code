@@ -25,6 +25,7 @@ const clientSettings: ClientSettings = {
   browserLinkTarget: "app",
   sideThreadOpenTarget: "main",
   browserAutoShowFloatingPreview: false,
+  asksPageEnabled: false,
   browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
   browserDefaultProfileId: "work",
   confirmQuit: "double-click",
