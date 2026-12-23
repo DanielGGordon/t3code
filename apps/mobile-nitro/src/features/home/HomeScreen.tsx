@@ -370,6 +370,7 @@ function measureChatRows(
     pending: measured("pending"),
     projectFolder: measured("projectFolder"),
     projectFolderMore: measured("projectFolderMore"),
+    woken: measured("woken"),
     shelf: measured("shelf"),
     showMore: measured("showMore"),
   };

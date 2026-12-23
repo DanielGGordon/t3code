@@ -69,13 +69,15 @@ export const snooze =
 
 export const unsnooze =
   (input: Pick<UnsnoozeThreadInput, "restoreEnded">): ThreadShellUpdate =>
-  (thread) => ({
-    ...thread,
-    snoozedUntil: input.restoreEnded ? DateTime.makeUnsafe(input.restoreEnded.snoozedUntil) : null,
-    snoozedAt: input.restoreEnded?.snoozedAt
-      ? DateTime.makeUnsafe(input.restoreEnded.snoozedAt)
-      : null,
-  });
+  (thread) => {
+    // As on the server: a snooze that ended meanwhile has nothing left to undo.
+    const ended = thread.snoozedUntil == null ? undefined : input.restoreEnded;
+    return {
+      ...thread,
+      snoozedUntil: ended ? DateTime.makeUnsafe(ended.snoozedUntil) : null,
+      snoozedAt: ended?.snoozedAt ? DateTime.makeUnsafe(ended.snoozedAt) : null,
+    };
+  };
 
 export const setAutoSettle =
   (input: Pick<SetThreadAutoSettleInput, "enabled">): ThreadShellUpdate =>

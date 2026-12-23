@@ -44,7 +44,7 @@ export function WokenThreadsRow(props: {
   const m = useMessages();
   const [customOpen, setCustomOpen] = useState(false);
   // What the menu offered to snooze, so a thread that wakes while it is open is left alone.
-  const shown = useRef<ReadonlyArray<WokenThread>>([]);
+  const shown = useRef<ReadonlyArray<WokenThread> | null>(null);
   const resolveWoken = (now: string) =>
     resolveWokenThreads({
       threads: props.threads,
@@ -59,7 +59,9 @@ export function WokenThreadsRow(props: {
     });
   const woken = resolveWoken(props.now);
   const snooze = useStableCallback((snoozedUntil: string) => {
-    const targets = stillWokenThreads(shown.current, resolveWoken(new Date().toISOString()));
+    const current = resolveWoken(new Date().toISOString());
+    const targets = stillWokenThreads(shown.current ?? current.ready, current);
+    shown.current = null;
     if (targets.length > 0) void props.snoozeThreads(targets, snoozedUntil);
   });
   const customSheet = customOpen ? (

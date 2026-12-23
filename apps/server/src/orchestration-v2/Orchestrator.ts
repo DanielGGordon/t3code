@@ -6504,7 +6504,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.unsnooze": {
           const alreadyAwake = thread.snoozedUntil == null;
-          if (restoredSnooze !== null) {
+          // A message, answer or wake since the re-snooze already ended it, so nothing is restored.
+          if (
+            restoredSnooze !== null &&
+            !alreadyAwake &&
+            DateTime.isLessThanOrEqualTo(restoredSnooze.until, now)
+          ) {
             return {
               ...thread,
               snoozedUntil: restoredSnooze.until,

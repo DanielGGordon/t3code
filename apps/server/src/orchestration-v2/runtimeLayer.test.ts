@@ -2441,6 +2441,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         threadId,
         reason: "user",
       });
+      // A late undo after the thread was dealt with leaves it awake.
+      yield* orchestrator.dispatch({
+        type: "thread.unsnooze",
+        commandId: CommandId.make("runtime-async-question-late-undo"),
+        threadId,
+        reason: "user",
+        restoreEnded: { snoozedUntil: DateTime.formatIso(priorSnooze), snoozedAt: null },
+      });
       const awake = yield* orchestrator.getThreadProjection(threadId);
       assert.isNull(awake.thread.snoozedUntil);
       assert.deepEqual(awake.runtimeRequests, beforeSnooze.runtimeRequests);

@@ -32,6 +32,8 @@ export function SidebarWokenThreads(props: {
   > | null>(null);
 
   const first = woken.ready[0];
+  // Without this the picker would open by itself, with old threads, at the next wake.
+  if (first === undefined && touchTarget !== null) setTouchTarget(null);
   if (first === undefined) return null;
   const { environmentId } = first.thread;
   const count = woken.ready.length;

@@ -354,7 +354,10 @@ describe("planThreadUndo snooze restoration", () => {
       pendingUserInputAt: "2026-04-10T10:00:00.000Z",
     });
     expect(planThreadUndo("snooze", newQuestion, { now: NOW })).toEqual([
-      { action: "unsnooze", restoreEnded: { snoozedUntil: FUTURE_WAKE, snoozedAt: SNOOZED_AT } },
+      {
+        action: "unsnooze",
+        restoreEnded: { snoozedUntil: "2026-04-10T10:00:00.000Z", snoozedAt: SNOOZED_AT },
+      },
     ]);
     expect(planThreadUndo("unpin", newQuestion, { now: NOW })).toEqual([
       { action: "pin", orderKey: null },
@@ -372,7 +375,10 @@ describe("planThreadUndo snooze restoration", () => {
       },
     };
     expect(planThreadUndo("snooze", sourceQuestion, { now: NOW })).toEqual([
-      { action: "unsnooze", restoreEnded: { snoozedUntil: FUTURE_WAKE, snoozedAt: SNOOZED_AT } },
+      {
+        action: "unsnooze",
+        restoreEnded: { snoozedUntil: "2026-04-10T10:00:00.000Z", snoozedAt: SNOOZED_AT },
+      },
     ]);
 
     const failedRun = makeShell({
@@ -381,7 +387,10 @@ describe("planThreadUndo snooze restoration", () => {
       sessionStatus: "error",
     });
     expect(planThreadUndo("snooze", failedRun, { now: NOW })).toEqual([
-      { action: "unsnooze", restoreEnded: { snoozedUntil: FUTURE_WAKE, snoozedAt: SNOOZED_AT } },
+      {
+        action: "unsnooze",
+        restoreEnded: { snoozedUntil: "2026-04-10T11:00:00.000Z", snoozedAt: SNOOZED_AT },
+      },
     ]);
 
     const snoozedExistingQuestion = makeShell({

@@ -1,7 +1,7 @@
 import * as Cause from "effect/Cause";
 import type { AsyncResult } from "effect/reactivity";
 
-import { effectiveSnoozed, type ThreadSnoozeShell } from "./threadSettled.ts";
+import { effectiveSnoozed, threadWokeAt, type ThreadSnoozeShell } from "./threadSettled.ts";
 
 // Shared across hook instances so sidebar, header and menu actions invalidate each other.
 const currentActions = new Map<string, symbol>();
@@ -93,15 +93,24 @@ export function planThreadUndo(
     if (snoozedUntil != null) {
       return [{ action: "snooze", snoozedUntil }];
     }
+    // A thread that woke early gets its wake as the end, so undo can never put it back to sleep.
+    const wokeAt =
+      thread == null
+        ? null
+        : threadWokeAt(
+            {
+              ...thread,
+              hasPendingApprovals: thread.hasPendingApprovals ?? false,
+              hasPendingUserInput: thread.hasPendingUserInput ?? false,
+            },
+            { now },
+          );
     return [
-      thread?.snoozedUntil == null
+      wokeAt === null
         ? { action: "unsnooze" }
         : {
             action: "unsnooze",
-            restoreEnded: {
-              snoozedUntil: thread.snoozedUntil,
-              snoozedAt: thread.snoozedAt ?? null,
-            },
+            restoreEnded: { snoozedUntil: wokeAt, snoozedAt: thread?.snoozedAt ?? null },
           },
     ];
   }
