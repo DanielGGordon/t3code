@@ -1,4 +1,4 @@
-import { graphemeSegmenter } from "./graphemes.ts";
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import { TextGenerationError } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -27,15 +27,6 @@ export function limitSection(value: string, maxChars: number): string {
   return `${truncated}\n\n[truncated]`;
 }
 
-function sliceWholeGraphemes(value: string, maxUnits: number): string {
-  let result = "";
-  for (const { segment } of graphemeSegmenter().segment(value)) {
-    if (result.length + segment.length > maxUnits) break;
-    result += segment;
-  }
-  return result;
-}
-
 export function sanitizeCommitSubject(raw: string): string {
   const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
   const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, "").trim();
@@ -46,7 +37,7 @@ export function sanitizeCommitSubject(raw: string): string {
   if (withoutTrailingPeriod.length <= 72) {
     return withoutTrailingPeriod;
   }
-  return sliceWholeGraphemes(withoutTrailingPeriod, 72).trimEnd() || "Update project files";
+  return graphemePrefix(withoutTrailingPeriod, 72).trimEnd() || "Update project files";
 }
 
 export function sanitizePrTitle(raw: string): string {
@@ -68,7 +59,7 @@ function truncateAtWordBoundary(text: string, max: number): string {
   const cut = text.slice(0, max + 1);
   const boundary = cut.lastIndexOf(" ");
   const shortened =
-    boundary >= Math.floor(max / 2) ? cut.slice(0, boundary) : sliceWholeGraphemes(text, max);
+    boundary >= Math.floor(max / 2) ? cut.slice(0, boundary) : graphemePrefix(text, max);
   return shortened.replace(/[\s,;:\-–—/&]+$/u, "");
 }
 

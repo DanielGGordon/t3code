@@ -289,3 +289,62 @@ describe("isRelayTracingEnabled", () => {
     }),
   );
 });
+
+describe("resolveTelemetryStatus", () => {
+  const tierOf = (
+    env: Record<string, string>,
+    configuredTier?: "off" | "minimal" | "full",
+    deniedByPolicy?: string,
+  ) => {
+    const status = OtelEnvironment.resolveTelemetryStatus({ env, configuredTier, deniedByPolicy });
+    return [status.effectiveTier, status.lockDetail ?? null] as const;
+  };
+
+  // Fork: telemetry is opt-in. Without T3CODE_TELEMETRY_ENABLED=true it is off and locked; with
+  // it, the saved choice decides and stays editable.
+  const optedIn = { T3CODE_TELEMETRY_ENABLED: "true" };
+
+  it("fork: is off without an explicit opt-in, whatever is saved or set", () => {
+    const off = ["off", "T3CODE_TELEMETRY_ENABLED"] as const;
+    assert.deepStrictEqual(tierOf({}), off);
+    assert.deepStrictEqual(tierOf({}, "full"), off);
+    assert.deepStrictEqual(tierOf({ T3CODE_TELEMETRY_TIER: "full" }, "full"), off);
+    assert.deepStrictEqual(tierOf({ T3CODE_TELEMETRY_ENABLED: "maybe" }, "full"), off);
+  });
+
+  it("uses the saved choice, with Minimal as the default", () => {
+    assert.deepStrictEqual(tierOf(optedIn), ["minimal", null]);
+    assert.deepStrictEqual(tierOf(optedIn, "full"), ["full", null]);
+    assert.deepStrictEqual(tierOf(optedIn, "off"), ["off", null]);
+  });
+
+  it("lets an opt-out win over every opt-in", () => {
+    assert.deepStrictEqual(tierOf({ T3CODE_TELEMETRY_TIER: "full" }, "full", "Acme"), [
+      "off",
+      "Acme",
+    ]);
+    assert.deepStrictEqual(tierOf({ DO_NOT_TRACK: "1", T3CODE_TELEMETRY_TIER: "full" }), [
+      "off",
+      "DO_NOT_TRACK",
+    ]);
+    assert.deepStrictEqual(
+      tierOf({ T3CODE_TELEMETRY_ENABLED: "false", T3CODE_TELEMETRY_TIER: "full" }),
+      ["off", "T3CODE_TELEMETRY_ENABLED"],
+    );
+    assert.deepStrictEqual(tierOf({ CI: "true" }, "full"), ["off", "T3CODE_TELEMETRY_ENABLED"]);
+  });
+
+  it("locks to the environment's tier, and reads an unknown tier as off", () => {
+    assert.deepStrictEqual(tierOf({ ...optedIn, T3CODE_TELEMETRY_TIER: "Full" }, "off"), [
+      "full",
+      "T3CODE_TELEMETRY_TIER",
+    ]);
+    assert.deepStrictEqual(tierOf({ ...optedIn, T3CODE_TELEMETRY_TIER: "everything" }, "full"), [
+      "off",
+      "T3CODE_TELEMETRY_TIER",
+    ]);
+    // Fork: the opt-in leaves the saved tier in charge, a saved Off included, and beats CI.
+    assert.deepStrictEqual(tierOf({ ...optedIn, CI: "true" }, "off"), ["off", null]);
+    assert.deepStrictEqual(tierOf(optedIn, "full"), ["full", null]);
+  });
+});

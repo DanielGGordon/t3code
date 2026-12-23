@@ -37,8 +37,9 @@ function header(title: string) {
         restartRequested={false}
         onToggleRestartRequest={() => {}}
         activeProject={null}
-        parentThreadLink={null}
-        onOpenThread={() => {}}
+        originTitle={null}
+        originDescription={null}
+        onOpenOrigin={() => {}}
         rightPanelOpen={false}
         onNewThreadInProject={() => {}}
       />

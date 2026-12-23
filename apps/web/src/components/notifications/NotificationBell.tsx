@@ -4,6 +4,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { useMessages } from "gt-react";
 import { BellIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -12,7 +14,6 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { primaryNotificationsAtom } from "../../state/notifications";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -138,6 +139,7 @@ function NotificationList(props: { readonly notifications: ReadonlyArray<Notific
 
 function NotificationItem(props: { readonly notification: Notification }) {
   const { notification } = props;
+  const messages = useMessages();
   const environmentId = usePrimaryEnvironmentId();
   const canOperate = useAtomValue(
     serverEnvironment.actOnNotification.permissionAtom(environmentId),
@@ -182,7 +184,7 @@ function NotificationItem(props: { readonly notification: Notification }) {
             <Badge variant="secondary" size="sm">
               {notification.source}
             </Badge>
-            <span>{formatRelativeTimeLabel(notification.createdAt)}</span>
+            <span>{formatRelativeTimeLabel(notification.createdAt, messages)}</span>
           </div>
           <p className="text-sm font-medium break-words">{notification.title}</p>
         </div>

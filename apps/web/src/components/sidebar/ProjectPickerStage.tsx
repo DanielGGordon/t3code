@@ -17,7 +17,7 @@ import {
 import { useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
-import { formatRelativeElapsed } from "../../timestampFormat";
+import { formatRelativeElapsed } from "@t3tools/client-runtime/relative-time";
 import { cn } from "~/lib/utils";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
