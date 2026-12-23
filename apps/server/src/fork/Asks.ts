@@ -33,7 +33,7 @@ interface CandidateRow {
 export class Asks extends Context.Service<
   Asks,
   {
-    /** Threads with a run in the last `hours` that end on an agent's TL;DR nobody replied to. */
+    /** Threads with a run in the last `hours` where an agent's TL;DR came after the user's own last message. */
     readonly list: (input: { readonly hours?: number }) => Effect.Effect<AsksResult, AsksReadError>;
   }
 >()("t3/fork/Asks") {}
@@ -48,10 +48,29 @@ const make = Effect.gen(function* () {
       const since = DateTime.formatIso(DateTime.makeUnsafe(now - hours * 3_600_000));
       // Runs pick the threads and the messages are read per thread through their index: messages
       // have no index on date alone, and scanning them takes seconds on a large database.
+      // `own` is the user's last message: pings, scheduled prompts, agents, a Slack guest and
+      // /compact answer nothing. A queued message is older than the reply it follows, so its run's
+      // ordinal counts as well as its time.
       const candidates = yield* sql<CandidateRow>`
         WITH recent AS MATERIALIZED (
           SELECT DISTINCT thread_id FROM orchestration_v2_projection_runs
           WHERE COALESCE(completed_at, requested_at) >= ${since}
+        ), own AS MATERIALIZED (
+          SELECT recent.thread_id, message.created_at, run.ordinal
+          FROM recent
+          LEFT JOIN orchestration_v2_projection_messages message ON message.message_id = (
+            SELECT latest.message_id FROM orchestration_v2_projection_messages latest
+            WHERE latest.thread_id = recent.thread_id
+              AND latest.role = 'user'
+              AND json_extract(latest.payload_json, '$.createdBy') = 'user'
+              AND json_extract(latest.payload_json, '$.scheduledTaskId') IS NULL
+              AND json_extract(latest.payload_json, '$.notification') IS NULL
+              AND lower(trim(json_extract(latest.payload_json, '$.text'))) <> '/compact'
+              AND json_extract(latest.payload_json, '$.text') NOT GLOB '<!-- slack * role=guest *'
+            ORDER BY latest.created_at DESC, latest.message_id DESC
+            LIMIT 1
+          )
+          LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = message.run_id
         )
         SELECT t.thread_id AS "threadId",
                p.title AS "projectTitle",
@@ -59,42 +78,40 @@ const make = Effect.gen(function* () {
                json_extract(t.payload_json, '$.settledOverride') IS 'settled' AS "settled",
                m.updated_at AS "answeredAt",
                json_extract(m.payload_json, '$.text') AS "text"
-        FROM recent
-        CROSS JOIN orchestration_v2_projection_threads t ON t.thread_id = recent.thread_id
-        CROSS JOIN orchestration_v2_projection_messages m ON m.message_id = (
-          SELECT latest.message_id FROM orchestration_v2_projection_messages latest
-          WHERE latest.thread_id = t.thread_id AND latest.role = 'assistant'
-          ORDER BY latest.created_at DESC, latest.message_id DESC
-          LIMIT 1
-        )
+        FROM own
+        CROSS JOIN orchestration_v2_projection_threads t ON t.thread_id = own.thread_id
+        CROSS JOIN orchestration_v2_projection_messages m ON m.thread_id = t.thread_id
+          AND m.created_at > COALESCE(own.created_at, '')
+        LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = m.run_id
         LEFT JOIN projection_projects p ON p.project_id = t.project_id
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
-          AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NULL
+          AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
           AND json_type(t.payload_json, '$.delegatedFrom') IS NOT 'object'
+          AND m.role = 'assistant'
           AND m.streaming = 0
-          AND NOT EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_messages reply
-            WHERE reply.thread_id = t.thread_id
-              AND reply.role = 'user'
-              AND reply.created_at > m.created_at
-          )
-        ORDER BY m.updated_at DESC`;
-      const rows = candidates.flatMap((row): AskRow[] => {
+          AND COALESCE(run.ordinal, 0) >= COALESCE(own.ordinal, 0)
+          AND run.status IS NOT 'rolled_back'
+          AND json_extract(m.payload_json, '$.text') LIKE '%TL%DR%'
+        ORDER BY m.created_at DESC, m.message_id DESC`;
+      // Per thread the newest ask, else its newest TL;DR: "nothing" after a ping withdraws no ask.
+      const byThread = new Map<string, AskRow>();
+      for (const row of candidates) {
+        if (byThread.get(row.threadId)?.hasAsk) continue;
         const tldr = extractTldr(row.text ?? "");
-        return tldr === null
-          ? []
-          : [
-              {
-                threadId: row.threadId,
-                projectTitle: row.projectTitle ?? "",
-                threadTitle: row.threadTitle,
-                ...tldr,
-                answeredAt: row.answeredAt,
-                settled: row.settled === 1,
-              },
-            ];
-      });
+        if (tldr === null || (!tldr.hasAsk && byThread.has(row.threadId))) continue;
+        byThread.set(row.threadId, {
+          threadId: row.threadId,
+          projectTitle: row.projectTitle ?? "",
+          threadTitle: row.threadTitle,
+          ...tldr,
+          answeredAt: row.answeredAt,
+          settled: row.settled === 1,
+        });
+      }
+      const rows = [...byThread.values()].toSorted((left, right) =>
+        right.answeredAt.localeCompare(left.answeredAt),
+      );
       return {
         rows: [...rows.filter((row) => row.hasAsk), ...rows.filter((row) => !row.hasAsk)].slice(
           0,

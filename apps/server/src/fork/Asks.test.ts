@@ -18,7 +18,9 @@ const seedThread = Effect.fnUntraced(function* (input: {
   readonly id: string;
   readonly payload?: Record<string, unknown>;
   readonly runMinutesAgo?: number;
-  readonly messages: ReadonlyArray<readonly [role: string, minutesAgo: number, text: string]>;
+  readonly messages: ReadonlyArray<
+    readonly [role: string, minutesAgo: number, text: string, payload?: Record<string, unknown>]
+  >;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const ranAt = at(input.runMinutesAgo ?? 60);
@@ -34,13 +36,14 @@ const seedThread = Effect.fnUntraced(function* (input: {
     INSERT INTO orchestration_v2_projection_runs (
       run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json
     ) VALUES (${`run:${input.id}`}, ${input.id}, 1, 'claudeAgent', 'completed', ${ranAt}, ${ranAt}, '{}')`;
-  for (const [index, [role, minutesAgo, text]] of input.messages.entries()) {
+  for (const [index, [role, minutesAgo, text, payload]] of input.messages.entries()) {
     yield* sql`
       INSERT INTO orchestration_v2_projection_messages (
-        message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+        message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
       ) VALUES (
-        ${`${input.id}:${index}`}, ${input.id}, ${role}, 0, ${at(minutesAgo)}, ${at(minutesAgo)},
-        ${JSON.stringify({ text })}
+        ${`${input.id}:${index}`}, ${input.id}, ${`run:${input.id}`}, ${role}, 0,
+        ${at(minutesAgo)}, ${at(minutesAgo)},
+        ${JSON.stringify({ text, createdBy: role === "user" ? "user" : "agent", ...payload })}
       )`;
   }
 });
@@ -111,6 +114,70 @@ it.layer(Asks.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))("As
         "old",
         "nothing",
       ]);
+    }),
+  );
+
+  it.effect("keeps an ask until the user's own message, whatever else was sent after it", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const sql = yield* SqlClient.SqlClient;
+      const automatic = {
+        ping: ["Keep-alive ping", { createdBy: "system" }],
+        agent: ["The other branch is merged", { createdBy: "agent" }],
+        scheduled: ["Check the oven", { scheduledTaskId: "task-1" }],
+        notification: ["", { notification: { source: { kind: "system" } } }],
+        compaction: ["/compact", {}],
+        guest: ["<!-- slack channel=C1 thread=1.2 role=guest audience=customer -->\n\nHello?", {}],
+      } as const;
+      for (const [id, [text, payload]] of Object.entries(automatic)) {
+        yield* seedThread({
+          id: `kept-${id}`,
+          messages: [
+            ["user", 50, "go"],
+            ["assistant", 40, tldr("rye or wheat?")],
+            ["user", 30, text, payload],
+            ["assistant", 20, tldr("nothing")],
+          ],
+        });
+      }
+      yield* seedThread({
+        id: "kept-newest-ask",
+        messages: [
+          ["assistant", 40, tldr("an older question")],
+          ["user", 30, "ping", { createdBy: "system" }],
+          ["assistant", 20, tldr("rye or wheat?")],
+        ],
+      });
+      yield* seedThread({
+        id: "gone-owner-in-slack",
+        messages: [
+          ["assistant", 40, tldr("rye or wheat?")],
+          ["user", 30, "<!-- slack channel=C1 thread=1.2 role=owner audience=customer -->\n\nRye"],
+          ["user", 20, "ping", { createdBy: "system" }],
+        ],
+      });
+      // Queued while the agent was still working: older than the ask, delivered after it.
+      yield* seedThread({
+        id: "gone-queued",
+        messages: [
+          ["user", 50, "rye"],
+          ["assistant", 40, tldr("rye or wheat?")],
+        ],
+      });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json
+        ) VALUES ('run:queued', 'gone-queued', 2, 'claudeAgent', 'completed', ${at(50)}, ${at(35)}, '{}')`;
+      yield* sql`
+        UPDATE orchestration_v2_projection_messages SET run_id = 'run:queued'
+        WHERE message_id = 'gone-queued:0'`;
+
+      const { rows } = yield* (yield* Asks.Asks).list({});
+      const shown = rows.filter((row) => /^(kept|gone)-/.test(row.threadId));
+      expect(shown.map((row) => row.threadId).toSorted()).toEqual(
+        [...Object.keys(automatic).map((id) => `kept-${id}`), "kept-newest-ask"].toSorted(),
+      );
+      expect(new Set(shown.map((row) => row.needs))).toEqual(new Set(["rye or wheat?"]));
     }),
   );
 });
