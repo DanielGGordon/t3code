@@ -15,6 +15,8 @@ export type ProviderUsageLimitsReport = ProviderUsageLimitsUpdate & {
   readonly account?: {
     readonly email: string | undefined;
     readonly workspaceId: string | undefined;
+    /** The exact login, for providers whose email and workspace can be shared by two. */
+    readonly key?: string | undefined;
   };
   /** A full reading replaces sparse windows and clears a previous probe failure. */
   readonly complete?: boolean;

@@ -38,9 +38,9 @@ describe("selectGeminiUsage", () => {
   it("reads the Gemini 5-hour and weekly buckets and ignores the shared Claude & GPT allowance", () => {
     const usage = selectGeminiUsage([
       antigravity([
-        window("gemini-5h", "Gemini · 5-hour", "session", 40, "2099-03-23T04:00:00.000Z"),
-        window("gemini-weekly", "Gemini · Weekly", "weekly", 12, "2099-03-26T00:00:00.000Z"),
-        window("3p-5h", "Claude & GPT (shared) · 5-hour", "session", 99),
+        window("gemini-5h", "Session", "session", 40, "2099-03-23T04:00:00.000Z"),
+        window("gemini-weekly", "Weekly", "weekly", 12, "2099-03-26T00:00:00.000Z"),
+        window("3p-5h", "Claude and GPT session", "session", 99),
       ]),
     ]);
 
@@ -53,8 +53,8 @@ describe("selectGeminiUsage", () => {
   it("takes the fullest Gemini bucket when several share a kind", () => {
     const usage = selectGeminiUsage([
       antigravity([
-        window("gemini-pro-5h", "Gemini · 5-hour", "session", 70),
-        window("gemini-flash-5h", "Gemini · 5-hour", "session", 15),
+        window("gemini-pro-5h", "Session", "session", 70),
+        window("gemini-flash-5h", "Session", "session", 15),
       ]),
     ]);
 
@@ -63,14 +63,12 @@ describe("selectGeminiUsage", () => {
   });
 
   it("is null without an enabled Antigravity provider that reports Gemini windows", () => {
-    const windows = [window("gemini-5h", "Gemini · 5-hour", "session", 40)];
+    const windows = [window("gemini-5h", "Session", "session", 40)];
     expect(selectGeminiUsage([])).toBeNull();
     expect(selectGeminiUsage([antigravity(windows, { enabled: false })])).toBeNull();
     expect(selectGeminiUsage([antigravity(windows, { driver: "codex" as never })])).toBeNull();
     expect(
-      selectGeminiUsage([
-        antigravity([window("3p-5h", "Claude & GPT (shared) · 5-hour", "session", 5)]),
-      ]),
+      selectGeminiUsage([antigravity([window("3p-5h", "Claude and GPT session", "session", 5)])]),
     ).toBeNull();
   });
 });
