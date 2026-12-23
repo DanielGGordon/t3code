@@ -3,6 +3,7 @@ import {
   NEW_THREAD_IN_PROJECT_KEYBINDING_COMMANDS,
   type EnvironmentId,
   type NewThreadProjectSlot,
+  type ScopedProjectRef,
 } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -28,6 +29,7 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
@@ -141,7 +143,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
         selectProjectGroupingSettings(getClientSettings()),
       ),
-      handleNewThread,
+      handleNewThread: (ref: ScopedProjectRef) => handleNewThread(readNewThreadProjectRef(ref)),
     };
   };
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
@@ -243,7 +245,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         });
         if (scopedProjectRef) {
           claim(event);
-          void handleNewThread(scopedProjectRef);
+          void handleNewThread(readNewThreadProjectRef(scopedProjectRef));
           return;
         }
         if (

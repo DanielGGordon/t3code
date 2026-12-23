@@ -237,10 +237,7 @@ interface SyncState {
   readonly threads: Map<string, ExistingImportThread>;
   readonly threadsWithRuns: Set<string>;
   readonly threadsWithProviderThreads: Set<string>;
-  readonly tombstones: Set<string>;
   readonly pendingLegacyTranscripts: Set<string>;
-  readonly messageOwnerIndex: Map<string, string>;
-  readonly importThreadMessages: Map<string, Array<{ id: string; runId: string | null }>>;
   readonly ownedSessionIds: ReadonlyMap<string, string>;
   readonly projectsByRoot: Map<string, ProjectId>;
 }
@@ -456,24 +453,10 @@ export const make = Effect.gen(function* () {
     const runRows = yield* sql<{ readonly thread_id: string }>`
       SELECT DISTINCT thread_id FROM orchestration_v2_projection_runs WHERE thread_id LIKE ${prefix}
     `;
-    // The event log is append-only: a stream that ever existed is a permanent
-    // tombstone once its live projection row is gone.
-    const streamRows = yield* sql<{ readonly stream_id: string }>`
-      SELECT DISTINCT stream_id
-      FROM orchestration_events
-      WHERE aggregate_kind = 'thread' AND stream_id LIKE ${prefix}
-    `;
     const pendingRows = yield* sql<{ readonly thread_id: string }>`
       SELECT thread_id
       FROM orchestration_v2_legacy_imports
       WHERE transcript_imported_at IS NULL AND thread_id LIKE ${prefix}
-    `;
-    const messageRows = yield* sql<{
-      readonly message_id: string;
-      readonly thread_id: string;
-      readonly run_id: string | null;
-    }>`
-      SELECT message_id, thread_id, run_id FROM orchestration_v2_projection_messages
     `;
     const providerThreadRows = yield* sql<{
       readonly thread_id: string | null;
@@ -491,17 +474,6 @@ export const make = Effect.gen(function* () {
       FROM provider_session_runtime
       WHERE provider_name = ${CLAUDE_DRIVER_KIND}
     `;
-
-    const messageOwnerIndex = new Map<string, string>();
-    const importThreadMessages = new Map<string, Array<{ id: string; runId: string | null }>>();
-    for (const row of messageRows) {
-      messageOwnerIndex.set(row.message_id, row.thread_id);
-      if (row.thread_id.startsWith(CLAUDE_IMPORT_THREAD_ID_PREFIX)) {
-        const list = importThreadMessages.get(row.thread_id) ?? [];
-        list.push({ id: row.message_id, runId: row.run_id });
-        importThreadMessages.set(row.thread_id, list);
-      }
-    }
 
     const bindings: Array<ResumeBindingView> = [
       ...legacyRuntimeRows.map((row) => ({
@@ -535,10 +507,7 @@ export const make = Effect.gen(function* () {
       threadsWithProviderThreads: new Set(
         providerThreadRows.flatMap((row) => (row.thread_id === null ? [] : [row.thread_id])),
       ),
-      tombstones: new Set(streamRows.map((row) => row.stream_id)),
       pendingLegacyTranscripts: new Set(pendingRows.map((row) => row.thread_id)),
-      messageOwnerIndex,
-      importThreadMessages,
       ownedSessionIds: buildOwnedSessionIdMap(bindings),
       projectsByRoot,
     } satisfies SyncState;
@@ -633,6 +602,8 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
+  const encodeMessageIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
+
   const syncSession = Effect.fn("ClaudeTranscriptSync.syncSession")(function* (input: {
     readonly state: SyncState;
     readonly session: ParsedClaudeSession;
@@ -670,20 +641,26 @@ export const make = Effect.gen(function* () {
       // background; planning against a partial message set would duplicate.
       return { kind: "skipped-pending-migration", threadId } satisfies ClaudeSessionOutcome;
     }
+    // A purged projection still has a permanent tombstone in the append-only event log.
+    const threadStreamEverExisted =
+      existing === undefined &&
+      (yield* sql`
+        SELECT 1 FROM orchestration_events
+        WHERE aggregate_kind = 'thread' AND stream_id = ${threadId} LIMIT 1
+      `.pipe(mapFailure("Failed to check the import tombstone"))).length > 0;
+    const hasTurns = state.threadsWithRuns.has(threadId);
+    const messages =
+      existing?.deletedAt === null && !hasTurns
+        ? yield* sql<{ readonly id: string; readonly turnId: string | null }>`
+            SELECT message_id AS id, run_id AS turnId FROM orchestration_v2_projection_messages
+            WHERE thread_id = ${threadId}
+          `.pipe(mapFailure("Failed to read imported messages"))
+        : [];
     const plan = planThreadSync({
       session,
       existingThread:
-        existing === undefined
-          ? null
-          : {
-              deletedAt: existing.deletedAt,
-              hasTurns: state.threadsWithRuns.has(threadId),
-              messages: (state.importThreadMessages.get(threadId) ?? []).map((message) => ({
-                id: message.id,
-                turnId: message.runId,
-              })),
-            },
-      threadStreamEverExisted: state.tombstones.has(threadId),
+        existing === undefined ? null : { deletedAt: existing.deletedAt, hasTurns, messages },
+      threadStreamEverExisted,
     });
 
     switch (plan.kind) {
@@ -704,13 +681,24 @@ export const make = Effect.gen(function* () {
         break;
     }
 
+    // Look up only the UUIDs we may write. This also sees other threads' writes
+    // during the sweep, including earlier files in the same directory.
+    const candidates = plan.kind === "create" ? plan.messages : plan.newMessages;
+    const ids = yield* encodeMessageIds(candidates.map((message) => message.uuid)).pipe(
+      mapFailure("Failed to encode transcript message IDs"),
+    );
+    const owners = yield* sql<{ readonly message_id: string; readonly thread_id: string }>`
+      SELECT message_id, thread_id FROM orchestration_v2_projection_messages
+      WHERE message_id IN (SELECT value FROM json_each(${ids}))
+    `.pipe(mapFailure("Failed to check transcript message owners"));
+    const messageOwnerIndex = new Map(owners.map((row) => [row.message_id, row.thread_id]));
     if (plan.kind === "create") {
       // Fork-copy guard: a transcript whose messages largely already live on
       // another thread is a forkSession copy of it.
       const copy = detectForkCopy({
         sessionMessages: session.messages,
         threadId,
-        messageOwnerIndex: state.messageOwnerIndex,
+        messageOwnerIndex,
       });
       if (copy !== null) {
         return {
@@ -722,9 +710,8 @@ export const make = Effect.gen(function* () {
     }
 
     // Message ids are global: never move a message another thread owns.
-    const candidates = plan.kind === "create" ? plan.messages : plan.newMessages;
     const toImport = candidates.filter((message) => {
-      const owner = state.messageOwnerIndex.get(message.uuid);
+      const owner = messageOwnerIndex.get(message.uuid);
       return owner === undefined || owner === threadId;
     });
 
@@ -735,6 +722,13 @@ export const make = Effect.gen(function* () {
       messages.flatMap((message) => messageEvents({ threadId, message, fallbackAt: createdAt }));
 
     if (plan.kind === "append") {
+      // A purge during the sweep can make a deleted thread look like an empty mirror.
+      const live = yield* sql`
+        SELECT 1 FROM orchestration_v2_projection_threads
+        WHERE thread_id = ${threadId} AND deleted_at IS NULL
+      `.pipe(mapFailure("Failed to recheck the import thread"));
+      if (live.length === 0)
+        return { kind: "skipped-deleted", threadId } satisfies ClaudeSessionOutcome;
       const continuedInT3 = {
         kind: "skipped-forked",
         threadId,
@@ -743,7 +737,6 @@ export const make = Effect.gen(function* () {
       for (const batch of chunks(toImport, MESSAGE_BATCH_SIZE)) {
         if (yield* threadGainedRuns(state, threadId)) return continuedInT3;
         yield* writeEvents(messageEventsFor(batch));
-        for (const message of batch) state.messageOwnerIndex.set(message.uuid, threadId);
         yield* Effect.yieldNow;
       }
       const current = decodeStoredAppThread(existing!.payloadJson);
@@ -872,16 +865,13 @@ export const make = Effect.gen(function* () {
       deletedAt: null,
       activeProviderThreadId: providerThread?.id ?? null,
     });
-    state.tombstones.add(threadId);
     if (providerThread !== undefined) state.threadsWithProviderThreads.add(threadId);
-    for (const message of firstBatch) state.messageOwnerIndex.set(message.uuid, threadId);
     for (const [index, batch] of restBatches.entries()) {
       yield* Effect.yieldNow;
       yield* writeEventsWithEffects(
         index === restBatches.length - 1 ? titleEffects : [],
         messageEventsFor(batch),
       );
-      for (const message of batch) state.messageOwnerIndex.set(message.uuid, threadId);
     }
 
     return {

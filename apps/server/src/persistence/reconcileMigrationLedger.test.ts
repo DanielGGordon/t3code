@@ -222,6 +222,16 @@ describe("reconcileMigrationLedger", () => {
         [171, "RemoteDelegatedTaskIndex"],
         [172, "TurnPlanningIndexes"],
         [173, "LiveWindowReadIndexes"],
+        [174, "TaskFolderBaseBranch"],
+        [175, "DeletedThreadWorktreeIndex"],
+        [176, "PullRequestWatchCandidateIndex"],
+        [177, "RemoteResultIndex"],
+        [178, "DeletedThreadIndex"],
+        [179, "RunProviderInstanceIndex"],
+        [180, "WorkflowStepThreadIndexes"],
+        [181, "ProviderAutoUpdateReleases"],
+        [182, "ScheduledTaskCreatedFrom"],
+        [183, "ContextHandoffWindowIndex"],
       ]);
       assert.deepStrictEqual(yield* readLedger, migrationManifest);
 
@@ -317,7 +327,7 @@ describe("reconcileMigrationLedger", () => {
           90,
           91,
           92,
-          ...range(93, 174),
+          ...range(93, 184),
         ],
       );
       assert.deepStrictEqual(yield* readLedger, migrationManifest);

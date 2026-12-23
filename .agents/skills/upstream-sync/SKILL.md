@@ -110,10 +110,10 @@ CI never runs on this fork, so local checks are the only gate. Do all of these.
 - **Agent context budget**: when the server agent changed
   `apps/server/src/provider/agentContextBudget.json`, check that `AgentContextBudget.test.ts`
   passes with re-measured numbers.
-- **Telemetry stays opt-in**: `enabledByDefault = false` in `TelemetryEnvConfig`
-  (`apps/server/src/telemetry/AnalyticsService.ts`) and `=== true` in `isRelayTracingEnabled`
-  (`packages/shared/src/otelEnvironment.ts`). Grep the upstream diff for any new
-  `T3CODE_TELEMETRY_ENABLED` default or a new analytics or trace sender.
+- **Telemetry stays opt-in**: `resolveTelemetryStatus` in `packages/shared/src/otelEnvironment.ts`
+  still returns Off and locked unless `T3CODE_TELEMETRY_ENABLED` is an explicit true (every
+  analytics and relay-tracing path goes through it). Grep the upstream diff for any new telemetry
+  default, tier switch, or analytics or trace sender.
 - **Migration rehearsal** (when the merge adds migrations): copy prod's
   `~/.t3/userdata/statev2.sqlite` into the scratchpad with `node:sqlite` `backup()`, opening the
   source read-only. Run the server's migration layer against the copy, the way

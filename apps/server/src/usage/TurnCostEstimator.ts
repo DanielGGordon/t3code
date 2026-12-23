@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 
 import { getCodexServiceTierOptionValue } from "../codexModelOptions.ts";
 import * as UsageService from "./UsageService.ts";
-import { priceUsage, type RateTable } from "./usagePricing.ts";
+import { priceUsageWithCacheSavings, type RateTable } from "./usagePricing.ts";
 import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
 import { codexSpeed } from "../provider/Drivers/codexUsage.ts";
 
@@ -50,7 +50,7 @@ export function estimateTurnCost(input: {
     usage.inputTokens - cachedInputTokens,
     usage.cacheCreationTokens ?? 0,
   );
-  const priced = priceUsage(
+  const priced = priceUsageWithCacheSavings(
     input.rates,
     {
       model: input.model,
