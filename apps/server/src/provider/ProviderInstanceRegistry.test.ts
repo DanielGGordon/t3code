@@ -40,6 +40,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { makeClaudeCapabilitiesCacheKey } from "./Drivers/ClaudeHome.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -616,7 +617,8 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           "    return;",
           "  }",
           '  if (subtype === "get_usage") {',
-          '    process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { session: {}, subscription_type: "pro", rate_limits_available: true, rate_limits: { five_hour: { utilization: 12, resets_at: "2026-07-18T14:39:00Z" } } } } }) + "\\n");',
+          '    const { usageRateLimited } = JSON.parse(fs.readFileSync(statePath, "utf8"));',
+          '    process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { session: {}, subscription_type: "pro", rate_limits_available: true, rate_limits: usageRateLimited ? null : { five_hour: { utilization: 12, resets_at: "2026-07-18T14:39:00Z" } } } } }) + "\\n");',
           "    return;",
           "  }",
           '  if (subtype === "get_settings") {',
@@ -633,6 +635,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         readonly fail: boolean;
         readonly command: string;
         readonly email: string;
+        readonly usageRateLimited?: boolean;
       }) => fs.writeFileString(probeStatePath, JSON.stringify(state));
       const readProbeCount = fs.readFileString(probeLogPath).pipe(
         Effect.map((content) => content.trim().split("\n").filter(Boolean).length),
@@ -790,6 +793,41 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         windows: [],
         unavailable: { reason: "probeFailed" },
       });
+
+      // Claude refuses the usage read for this login, so its own sessions must supply the limits.
+      yield* setProbeState({
+        fail: false,
+        command: "recovered",
+        email: "account-b@example.com",
+        usageRateLimited: true,
+      });
+      const limited = yield* claude!.snapshot.refresh;
+      expect(limited).toMatchObject({
+        auth: { email: "account-b@example.com", workspaceId: "org-b" },
+        usageLimits: { windows: [], unavailable: { reason: "probeFailed" } },
+      });
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const cacheKey = yield* makeClaudeCapabilitiesCacheKey(
+        { binaryPath: fakeClaudePath, homePath: fixtures.claudeHomePath },
+        stateDir,
+      );
+      const reportFrom = (user: string) =>
+        claude!.snapshot.applyUsageLimits({
+          ...report,
+          account: {
+            email: "account-b@example.com",
+            workspaceId: "org-b",
+            key: `${cacheKey}\0org-b\0${user}`,
+          },
+        });
+      yield* reportFrom("user-b");
+      expect((yield* claude!.snapshot.getSnapshot).usageLimits?.windows).toEqual([]);
+      yield* reportFrom("user-c");
+      const streamed = (yield* claude!.snapshot.getSnapshot).usageLimits?.windows;
+      expect(streamed).toMatchObject([{ id: "seven_day", usedPercent: 97 }]);
+      // The next refused read keeps them.
+      yield* claude!.snapshot.refreshUsage!();
+      expect((yield* claude!.snapshot.getSnapshot).usageLimits?.windows).toEqual(streamed);
     }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
   );
 
