@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId, type TurnTokenUsage } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -94,6 +95,7 @@ describe("TurnCostEstimator.layer", () => {
   const layerUsage = Layer.succeed(UsageService.UsageService, {
     readSummary: () => Effect.die("unused"),
     refreshRates: Effect.die("unused"),
+    readRates: Effect.die("unused"),
     pricingTables: Effect.succeed({ rates, overrides: new Map() }),
   });
 

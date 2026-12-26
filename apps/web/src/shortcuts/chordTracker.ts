@@ -1,4 +1,4 @@
-import type { KeybindingWhenNode, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { KeybindingWhenNode, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { matchesKeybindingShortcut, type ShortcutEventLike } from "@t3tools/shared/keybindings";
 
 /**

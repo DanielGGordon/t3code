@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { DEFAULT_CACHE_KEEP_ALIVE_MAX_PINGS, type ServerConfig } from "@t3tools/contracts";
+import { type ServerConfig } from "@t3tools/contracts/server";
+import { DEFAULT_CACHE_KEEP_ALIVE_MAX_PINGS } from "@t3tools/contracts/settings";
 import {
   CACHE_KEEP_ALIVE_MODE_LABELS,
   cacheKeepAliveActive,

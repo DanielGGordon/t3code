@@ -4,11 +4,8 @@
  * `T3CODE_SECURITY_ALERT_WEBHOOK_URL` (Slack-style `{"text"}` POST) or `T3CODE_SECURITY_ALERT_COMMAND`
  * (shell, alert in `$T3CODE_SECURITY_ALERT_TEXT`). Runs in the background; failures are logged, throttled.
  */
-import type {
-  AuthClientMetadata,
-  AuthSessionId,
-  ServerAuthSessionMethod,
-} from "@t3tools/contracts";
+import type { AuthClientMetadata, ServerAuthSessionMethod } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";

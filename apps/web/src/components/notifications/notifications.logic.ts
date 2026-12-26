@@ -1,5 +1,5 @@
 import type { HeaderControlVisibility } from "@t3tools/contracts/settings";
-import type { Notification } from "@t3tools/contracts";
+import type { Notification } from "@t3tools/contracts/notification";
 
 /**
  * Splits a snapshot into notifications not seen before. The first snapshot

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import * as Effect from "effect/Effect";
-import { AuthAccessWriteScope } from "@t3tools/contracts";
+import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import { PrimaryEnvironmentHttpClient } from "../../environments/primary/httpClient";
 import { fetchSessionState } from "../../environments/primary/auth";
 import { runPrimaryHttp } from "../../lib/runtime";

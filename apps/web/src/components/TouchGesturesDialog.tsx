@@ -1,4 +1,4 @@
-import type { NewThreadProjectSlot } from "@t3tools/contracts";
+import type { NewThreadProjectSlot } from "@t3tools/contracts/keybindings";
 import { create } from "zustand";
 
 import { usePrimarySettings } from "../hooks/useSettings";

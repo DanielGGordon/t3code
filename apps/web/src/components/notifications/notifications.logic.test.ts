@@ -1,4 +1,4 @@
-import type { Notification } from "@t3tools/contracts";
+import type { Notification } from "@t3tools/contracts/notification";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

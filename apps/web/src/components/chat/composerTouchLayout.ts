@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 /**
  * Short runtime-mode labels for the touch layout's folded controls trigger,

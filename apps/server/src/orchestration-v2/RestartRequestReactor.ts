@@ -4,12 +4,11 @@
  * unless a request is already pending. Cleared by the next user message or from the UI.
  * @module RestartRequestReactor
  */
+import { CommandId, type MessageId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  type MessageId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

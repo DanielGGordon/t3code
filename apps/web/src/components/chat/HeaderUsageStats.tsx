@@ -1,4 +1,4 @@
-import type { StockQuote, StockQuoteResult } from "@t3tools/contracts";
+import type { StockQuote, StockQuoteResult } from "@t3tools/contracts/server";
 import type { ClientSettings, ClientSettingsPatch } from "@t3tools/contracts/settings";
 import { ChartNoAxesColumnIcon } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";

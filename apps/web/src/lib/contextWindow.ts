@@ -6,7 +6,7 @@ import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 export { latestProviderTurnTokenUsage } from "@t3tools/client-runtime/state/context-window";
 

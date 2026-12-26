@@ -23,7 +23,7 @@ import {
   type NotificationResolvedBy,
   type NotificationUpsertRequest,
   type NotificationWriteResponse,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/notification";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

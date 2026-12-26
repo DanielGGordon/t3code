@@ -1,11 +1,7 @@
-import {
-  DEFAULT_CACHE_KEEP_ALIVE_MAX_PINGS,
-  ProviderDriverKind,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  type OrchestrationV2ThreadCacheKeepAliveContext,
-} from "@t3tools/contracts";
+import { RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ThreadCacheKeepAliveContext } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_CACHE_KEEP_ALIVE_MAX_PINGS } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

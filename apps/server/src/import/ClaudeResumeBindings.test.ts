@@ -4,13 +4,9 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EventId,
-  type OrchestrationV2ProviderSession,
-  ProviderDriverKind,
-  ProviderSessionId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EventId, ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ProviderSession } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

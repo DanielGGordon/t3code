@@ -1,4 +1,5 @@
-import type { ScopedProjectRef, ServerProvider } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   preferSoonestResettingSubscription,

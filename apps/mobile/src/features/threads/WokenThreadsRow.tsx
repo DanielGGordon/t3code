@@ -10,7 +10,7 @@ import {
   stillWokenThreads,
   type WokenThread,
 } from "@t3tools/client-runtime/state/thread-woken";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";

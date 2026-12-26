@@ -3,14 +3,9 @@
  * A second process writing v2 events would bypass live publication and race the server's writers, so
  * the server does the work here. Auth: an operate-scoped session.
  */
-import {
-  ASKS_ROUTE_PATH,
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  CommandId,
-  MessageId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ASKS_ROUTE_PATH } from "@t3tools/contracts/asks";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

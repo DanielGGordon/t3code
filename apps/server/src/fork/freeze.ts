@@ -4,7 +4,7 @@
  * are disabled. "Busy" is read from the projection tables like the redeploy idle gate, plus
  * background work that outlives a turn.
  */
-import { CommandId, NodeId, ScheduledTaskId, ThreadId } from "@t3tools/contracts";
+import { CommandId, NodeId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

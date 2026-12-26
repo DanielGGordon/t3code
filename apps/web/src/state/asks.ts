@@ -1,4 +1,4 @@
-import { ASKS_ROUTE_PATH, AsksResult } from "@t3tools/contracts";
+import { ASKS_ROUTE_PATH, AsksResult } from "@t3tools/contracts/asks";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";

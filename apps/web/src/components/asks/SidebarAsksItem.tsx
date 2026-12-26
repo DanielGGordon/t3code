@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ASKS_DEFAULT_HOURS } from "@t3tools/contracts";
+import { ASKS_DEFAULT_HOURS } from "@t3tools/contracts/asks";
 import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { part, plural, useGT } from "gt-react";

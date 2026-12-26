@@ -4,16 +4,14 @@
  * `firstRunOrdinal: null` on the active provider thread make the next turn open Claude with `resume: X`
  * (in place; see `ProviderTurnStartService.providerThreadHasImportedNativeHistory`).
  */
+import { EventId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EventId,
   type OrchestrationV2AppThread,
   OrchestrationV2AppThreadJson,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

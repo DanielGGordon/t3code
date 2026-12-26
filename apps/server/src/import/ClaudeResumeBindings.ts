@@ -4,7 +4,8 @@
  * skip a restore: the user restores transcripts and finds the stragglers with `audit`. `reset` keeps
  * the old provider thread so the binding stays auditable.
  */
-import { EventId, type ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EventId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

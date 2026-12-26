@@ -1,11 +1,11 @@
-import { DEFAULT_CACHE_KEEP_ALIVE_MAX_PINGS } from "@t3tools/contracts";
+import { DEFAULT_CACHE_KEEP_ALIVE_MAX_PINGS } from "@t3tools/contracts/settings";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2CacheKeepAliveMode,
   OrchestrationV2ThreadCacheKeepAlive,
   OrchestrationV2ThreadCacheKeepAliveContext,
   OrchestrationV2ThreadShell,
-  RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import { backgroundWorkHoldsCompletion } from "./orchestrationV2PendingBackgroundWork.ts";

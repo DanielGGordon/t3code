@@ -4,7 +4,7 @@ import {
   type KeybindingRule,
   type KeybindingShortcut,
   type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

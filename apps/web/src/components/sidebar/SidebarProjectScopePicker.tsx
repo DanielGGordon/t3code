@@ -3,7 +3,7 @@ import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-groupi
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { part, plural, T, useGT } from "gt-react";
 import { FolderIcon, FolderPlusIcon } from "lucide-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   useEffect,
   useReducer,
@@ -11,6 +11,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type RefObject,
 } from "react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -94,6 +95,7 @@ function useProjectPickerActivity(
  * car get a large sheet with the most used projects as tiles and the rest A to Z.
  */
 export function SidebarProjectScopePicker(props: {
+  readonly triggerRef?: RefObject<HTMLButtonElement | null>;
   readonly environments: readonly { environmentId: EnvironmentId; label: string }[];
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly onChangeEnvironmentFilter: (next: ReadonlySet<EnvironmentId>) => void;
@@ -357,6 +359,7 @@ export function SidebarProjectScopePicker(props: {
       }}
     >
       <ComboboxTrigger
+        ref={props.triggerRef}
         render={
           <SidebarHeaderIconButton
             label={

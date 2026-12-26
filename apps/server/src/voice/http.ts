@@ -1,12 +1,12 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
   VOICE_TRANSCRIPTION_CONTEXT_PARAM,
   VOICE_TRANSCRIPTION_MAX_BYTES,
   VOICE_TRANSCRIPTION_ROUTE_PATH,
   type VoiceTranscriptionFailure,
   type VoiceTranscriptionFailureReason,
   type VoiceTranscriptionResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voice";
 import * as Effect from "effect/Effect";
 import * as ByteSize from "effect/ByteSize";
 import {

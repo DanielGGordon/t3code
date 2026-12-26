@@ -3,13 +3,13 @@
  * `PUT /api/notifications/:source/:sourceId` (upsert) and `POST .../resolve`, both idempotent.
  * Contract: docs/user/notifications-api.md.
  */
+import { AuthNotificationsWriteScope } from "@t3tools/contracts/auth";
 import {
-  AuthNotificationsWriteScope,
   NOTIFICATION_MAX_REQUEST_BYTES,
   type NotificationError,
   NotificationResolveRequest,
   NotificationUpsertRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/notification";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

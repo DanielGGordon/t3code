@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { isDelegatedAppThread, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isDelegatedAppThread } from "@t3tools/contracts/orchestrationV2";
 import { cacheKeepAliveActive } from "@t3tools/shared/cacheKeepAlive";
 
 // Fork: which idle conversations are about to lose their provider prompt cache.
