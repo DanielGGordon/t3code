@@ -8,7 +8,7 @@ import {
   NotificationId,
   type NotificationListResult,
   type NotificationUpsertRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/notification";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

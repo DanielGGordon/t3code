@@ -1,4 +1,4 @@
-import type { HostResourcesSnapshot } from "@t3tools/contracts";
+import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { usePrimaryEnvironmentId } from "../state/environments";

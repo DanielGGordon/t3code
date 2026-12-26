@@ -1,34 +1,44 @@
 import {
-  OrchestratorMcpEnvironmentTarget,
   ScheduledTaskId,
-  ScheduledTask,
-  OrchestrationSearchThreadsInput,
-  OrchestrationThreadSearchMatch,
-  OrchestrationV2ThreadForkSourcePoint,
-  OrchestrationV2ContextTransfer,
   TrimmedNonEmptyString,
-  ModelSelection,
-  RuntimeMode,
-  ProviderInteractionMode,
   RuntimeRequestId,
-  ProviderUserInputAnswers,
   IsoDateTime,
-  OrchestratorMcpFailure,
-  OrchestratorMcpModelSelection,
-  OrchestrationV2DispatchCommandResult,
-  OrchestrationV2QueueHoldReason,
-  ThreadGroup,
   ThreadId,
   RunId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
+} from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  OrchestrationV2ThreadForkSourcePoint,
+  OrchestrationV2ContextTransfer,
+  OrchestrationV2DispatchCommandResult,
+  OrchestrationV2QueueHoldReason,
+  ThreadGroup,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+  OrchestratorMcpModelSelection,
   clampedPositiveInt,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import {
+  RuntimeMode,
+  ProviderInteractionMode,
+  ProviderUserInputAnswers,
+} from "@t3tools/contracts/providerPolicy";
+import { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import {
+  OrchestrationSearchThreadsInput,
+  OrchestrationThreadSearchMatch,
+} from "@t3tools/contracts/threadSearch";
 import { CACHE_KEEP_ALIVE_MODE_LABELS } from "@t3tools/shared/cacheKeepAlive";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -44,7 +54,7 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
     `keep_cache_warm: ${CACHE_KEEP_ALIVE_MODE_LABELS.warm}.`,
     `compact_before_cache_expires: ${CACHE_KEEP_ALIVE_MODE_LABELS.compact}.`,
     "`stop_keeping_cache_warm` turns cache keep-alive off.",
-    "Omit `threadId` for this thread, `snoozedUntil` to never wake. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
+    "Omit `threadId` for this thread, `snoozedUntil` to never wake. This thread settles or archives at turn end; a failed turn or queued message cancels it.",
   ].join(" "),
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
@@ -70,6 +80,7 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   success: Schema.Union([
     OrchestrationV2DispatchCommandResult,
     Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
+    Schema.Struct({ archivesWhenTurnEnds: Schema.Literal(true) }),
   ]),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,

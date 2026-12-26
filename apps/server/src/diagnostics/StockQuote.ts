@@ -1,4 +1,4 @@
-import type { StockQuote } from "@t3tools/contracts";
+import type { StockQuote } from "@t3tools/contracts/server";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

@@ -1,5 +1,5 @@
 /** Fork: what agents are waiting on the user for, read from the TL;DR that ends each thread. */
-import { type AskRow, ASKS_DEFAULT_HOURS, type AsksResult } from "@t3tools/contracts";
+import { type AskRow, ASKS_DEFAULT_HOURS, type AsksResult } from "@t3tools/contracts/asks";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

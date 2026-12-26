@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { Notification } from "@t3tools/contracts";
+import type { Notification } from "@t3tools/contracts/notification";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

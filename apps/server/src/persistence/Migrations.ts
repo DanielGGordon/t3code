@@ -530,6 +530,25 @@ export const migrationEntries = [
   ],
   [182, "ScheduledTaskCreatedFrom", () => import("./Migrations/178_ScheduledTaskCreatedFrom.ts")],
   [183, "ContextHandoffWindowIndex", () => import("./Migrations/179_ContextHandoffWindowIndex.ts")],
+  [
+    184,
+    "ScopedMessageSearchThreadTriggers",
+    () => import("./Migrations/180_ScopedMessageSearchThreadTriggers.ts"),
+  ],
+  [185, "RefreshEscapeSearchText", () => import("./Migrations/181_RefreshEscapeSearchText.ts")],
+  [186, "WorkflowStepMessage", () => import("./Migrations/182_WorkflowStepMessage.ts")],
+  [
+    187,
+    "DeletedThreadCleanupClaims",
+    () => import("./Migrations/183_DeletedThreadCleanupClaims.ts"),
+  ],
+  [
+    188,
+    "LatestAuthoredMessageIndex",
+    () => import("./Migrations/184_LatestAuthoredMessageIndex.ts"),
+  ],
+  [189, "FewerEventIndexWrites", () => import("./Migrations/185_FewerEventIndexWrites.ts")],
+  [190, "ResumingMessageIndex", () => import("./Migrations/186_ResumingMessageIndex.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -542,7 +561,7 @@ const upstreamMigrationId = (id: number) => (id >= 62 ? id + 4 : id >= 33 ? id +
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set(
   [
     60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149,
-    153, 161, 163, 165, 168,
+    153, 161, 163, 165, 168, 181, 184, 185, 186,
   ].map(upstreamMigrationId),
 );
 
@@ -554,7 +573,7 @@ export const LATEST_DEADLINE_BREAKING_MIGRATION_ID = upstreamMigrationId(139);
 
 // Fork: upstream ids, mapped onto this build's.
 const PREFETCH_MIGRATION_IDS: ReadonlySet<number> = new Set(
-  [139, 149, 153].map(upstreamMigrationId),
+  [139, 149, 153, 185].map(upstreamMigrationId),
 );
 
 // Node accounts for the process's cgroup limit. Leave room for the WAL and other allocations.

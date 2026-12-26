@@ -1,5 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, StockQuoteResult } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { StockQuoteResult } from "@t3tools/contracts/server";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext, useEffect, useState } from "react";
 

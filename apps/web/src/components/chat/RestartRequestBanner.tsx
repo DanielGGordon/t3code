@@ -1,9 +1,5 @@
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { memo, useState } from "react";
 import { RotateCcwIcon, TriangleAlertIcon, XIcon } from "lucide-react";

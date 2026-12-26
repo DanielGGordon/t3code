@@ -4,7 +4,7 @@ import {
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   connectDeviceVerificationCode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import { expect, it } from "@effect/vitest";
 import { totp } from "./totp.ts";
 import * as Clock from "effect/Clock";

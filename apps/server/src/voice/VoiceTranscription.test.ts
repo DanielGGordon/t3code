@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { VOICE_TRANSCRIPTION_CONTEXT_MAX_CHARS } from "@t3tools/contracts";
+import { VOICE_TRANSCRIPTION_CONTEXT_MAX_CHARS } from "@t3tools/contracts/voice";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as VoiceTranscription from "./VoiceTranscription.ts";
 

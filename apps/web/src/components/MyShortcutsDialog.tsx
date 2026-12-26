@@ -1,4 +1,4 @@
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { useAtomValue } from "@effect/atom-react";
 import { create } from "zustand";
 

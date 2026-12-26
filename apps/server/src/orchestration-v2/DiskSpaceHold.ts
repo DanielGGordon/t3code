@@ -1,4 +1,4 @@
-import type { OrchestrationV2QueueHoldReason } from "@t3tools/contracts";
+import type { OrchestrationV2QueueHoldReason } from "@t3tools/contracts/orchestrationV2";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

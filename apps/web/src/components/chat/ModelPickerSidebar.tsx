@@ -1,5 +1,6 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import { type ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import {
   Fragment,

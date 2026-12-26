@@ -1,4 +1,4 @@
-import type { Notification } from "@t3tools/contracts";
+import type { Notification } from "@t3tools/contracts/notification";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

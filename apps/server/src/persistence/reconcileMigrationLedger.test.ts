@@ -232,6 +232,13 @@ describe("reconcileMigrationLedger", () => {
         [181, "ProviderAutoUpdateReleases"],
         [182, "ScheduledTaskCreatedFrom"],
         [183, "ContextHandoffWindowIndex"],
+        [184, "ScopedMessageSearchThreadTriggers"],
+        [185, "RefreshEscapeSearchText"],
+        [186, "WorkflowStepMessage"],
+        [187, "DeletedThreadCleanupClaims"],
+        [188, "LatestAuthoredMessageIndex"],
+        [189, "FewerEventIndexWrites"],
+        [190, "ResumingMessageIndex"],
       ]);
       assert.deepStrictEqual(yield* readLedger, migrationManifest);
 
@@ -327,7 +334,7 @@ describe("reconcileMigrationLedger", () => {
           90,
           91,
           92,
-          ...range(93, 184),
+          ...range(93, 191),
         ],
       );
       assert.deepStrictEqual(yield* readLedger, migrationManifest);

@@ -4,7 +4,7 @@
  * running server when there is one. ClaudeAdapterV2's error names `t3 session reset <threadId>`:
  * keep the command names.
  */
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

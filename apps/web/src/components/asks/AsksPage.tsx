@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { ASKS_DEFAULT_HOURS, type AskRow, type EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ASKS_DEFAULT_HOURS, type AskRow } from "@t3tools/contracts/asks";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, Var } from "gt-react";

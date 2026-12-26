@@ -326,7 +326,12 @@ async function install(name, version, entry) {
         })
       : [];
     const emulatorExtraArgs = withEmulatorGpu(
-      [cameraArgs.join(" "), process.env.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS]
+      [
+        // Headless -gpu auto selects software rendering even on GPU-equipped Macs.
+        android && process.platform === "darwin" ? "-gpu host" : "",
+        ...cameraArgs,
+        process.env.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS,
+      ]
         .filter(Boolean)
         .join(" "),
     );

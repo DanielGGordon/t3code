@@ -1,10 +1,10 @@
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   NEW_THREAD_PROJECT_SLOTS,
   type KeybindingCommand,
   type NewThreadProjectSlot,
-  type ProjectId,
   type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { shortcutLabelForCommand } from "../../keybindings";

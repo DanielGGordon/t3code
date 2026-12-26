@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 /**
  * Where Claude Code keeps a session's transcript (`~/.claude/projects/<cwd with non-alphanumerics

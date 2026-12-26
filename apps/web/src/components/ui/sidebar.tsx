@@ -8,6 +8,7 @@ import * as React from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { Input, type InputProps } from "~/components/ui/input";
+import { closeOpenPopups } from "~/components/ui/open-popups";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import {
   Sheet,
@@ -190,9 +191,10 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
   const setOpenMobile = (openMobile: boolean) => {
     // Closing the sheet always ends full screen.
     const fullScreen = openMobile && state.fullScreen;
-    if (openMobile !== state.openMobile || fullScreen !== state.fullScreen) {
-      publish({ ...state, openMobile, fullScreen });
-    }
+    if (openMobile === state.openMobile && fullScreen === state.fullScreen) return;
+    // Popups stack above the sheet, and a keyboard shortcut gives them no outside press.
+    if (openMobile && !state.openMobile) closeOpenPopups();
+    publish({ ...state, openMobile, fullScreen });
   };
   return {
     subscribe: (listener: () => void) => {

@@ -8,7 +8,7 @@ import {
   VOICE_TRANSCRIPTION_CONTEXT_MAX_CHARS,
   type VoiceTranscriptionFailureReason,
   VoiceTranscriptionFailureReason as VoiceTranscriptionFailureReasonSchema,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voice";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
