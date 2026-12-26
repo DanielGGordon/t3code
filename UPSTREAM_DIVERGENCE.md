@@ -36,6 +36,89 @@ already made, and so anyone reading the fork understands how it diverges.
 
 ---
 
+## 2026-12-26 — True merge of upstream through `0fbfdfe2c` (2026-12-26)
+
+820 upstream commits since `31c16ec5c`, done by the `upstream-sync` skill on a scheduled run with
+conflicts split across four parallel subagents (server, web shell, chat and packages,
+translations); the coordinator took the migrations. Again mostly fixes (644 `fix`, 98 `perf`,
+43 `feat`). Web-facing highlights:
+
+- **GitHub Copilot is a built-in provider** (runs through its SDK; sign in and out from T3, and
+  historical token and API cost tracking). It comes in as-is; the fork has no Copilot-specific code.
+- T3 Code Wrapped 2026 (a sidebar item and a `/wrapped` page);
+- moving a thread with the project picker;
+- Settings → Sharing & access shows who has access across environments, and its switches change
+  every environment in scope; the layers menu can apply a setting to every environment;
+- editing a project's own MCP server; an MCP server's arguments are a list of rows;
+- Bitbucket Data Center source control; OpenAI Sound clips in Codex threads;
+- `t3 thread settle|unsettle` and `t3 thread start --local` on the CLI;
+- the MCP gateway and Simlock pools leave Labs.
+
+70 files conflicted (one modify/delete), none mobile.
+
+### The contracts barrel is gone
+
+Upstream #64051 deleted `packages/contracts/src/index.ts`; every import names a module
+(`@t3tools/contracts/<module>`). The fork-only modules `asks`, `notification` and `voice` were added
+to `exports` in `packages/contracts/package.json`. About 100 fork files that imported from the
+barrel were rewritten by a one-off codemod (each name goes to the module that declares it); new fork
+code must import from the module too.
+
+### Migration numbering (offset +4 continues)
+
+Upstream's 180 `ScopedMessageSearchThreadTriggers` … 186 `ResumingMessageIndex` (7 new) run at fork
+ids **184–190**; `BUILD_MIGRATION_HEAD` is 190. Upstream marked 181, 184, 185 and 186 long and added
+185 to the prefetch list; both lists stay in upstream ids mapped through `upstreamMigrationId`
+(`PREFETCH_MIGRATION_IDS` is now `[139, 149, 153, 185]`). The deadline-breaking id is still upstream 139. Upstream's new `Migrations.test.ts` case runs to fork 187 then 190. The ledger tests follow.
+Rehearsed on a full copy of prod's 15.6 GB `statev2.sqlite`: ledger 183 → 190 in 2.5 s, a second
+run did nothing, `quick_check` ok.
+
+### Resolutions worth knowing
+
+- **Usage scan:** upstream's new `UsageService` scan (scan lock, read concurrency 2) comes in; the
+  fork's quick first pass (preview files, 16 MB cap, "Loading usage history") is re-applied on top,
+  and the fork's thread-spend pricing sits beside upstream's new `readRates`.
+- **Device shutdown by name:** upstream #65528 fails `close(shutdown)` when the thread has no matching
+  session. The fork keeps shutting down a named device (serial or AVD) the thread never opened;
+  upstream's error applies with no `deviceId`, or for a pool alias. One line of upstream's
+  `DeviceService.test.ts` now passes no `deviceId` (as written it named another thread's device).
+- **Emulator GPU:** upstream's flag list (`-gpu host` on Macs) is wrapped in the fork's GPU-less
+  `swangle_indirect` fallback in `sshDevice.raw.cjs`. Upstream's "imagefile-capable SDK on Linux"
+  case in `LocalDeviceHost.test.ts` now expects the fork's fallback when the host has no render node.
+- **`t3 project` CLI:** upstream moved the offline layer into `projectOffline.ts`; the fork's
+  `layerProjectCliRuntime` (used by `t3 import` and `t3 session`) lazy-imports it.
+- **Command palette:** upstream's `buildNewThreadInProjectItems` builds both the open projects and
+  the fork's archived-projects section.
+- **Sidebar:** the fork's project-scope picker runs on upstream's `resolveProjectScope`; upstream's
+  "Show all projects" chip renders under it (the picker gained an optional `triggerRef`). The fork's
+  Asks item sits before upstream's Wrapped item.
+- **Access settings:** upstream wrapped the page in `AccessSettings`; the fork's two-factor settings
+  moved to its end, so they show whichever environment is selected.
+- **Thread status:** upstream's quiet-scheduled-run rule plus the fork's keep-alive rule (a keep-alive
+  ping after the user read the thread is not Done).
+- **Orchestrator:** the keep-alive refusal still runs first in `dispatchMessage`.
+- **Translations:** a key-wise three-way merge kept the 61 fork-only keys per locale; `i18n:check`
+  passes with no regeneration needed.
+- **Agent context budget:** re-measured 6968 / 8759 / 66085 (the fork's tools still add 738 bytes).
+
+### Known baseline failures
+
+All of these also fail on a pure `upstream/main` checkout on this box (Node 24.22.1), as recorded
+in the 2026-12-23 entry:
+
+- **Server:** `ProjectionStore` (9) and `Orchestrator.control-reads` (1) call Node 26's
+  `StatementSync.stat`; `ServerBrowser` (3) and `ServerBrowserPage` (1) need
+  `Uint8Array.fromBase64`; `AntigravityDriver` (1) and `AntigravityRuntimeHealth` (1).
+- **Shared (8):** `openVsxThemes` (3), `vscodeThemeImport` (1), `threadLinks` (3) and
+  `thirdPartyLicenses` (1), all gt-i18n "I18nConfig … not initialized".
+- **Typecheck:** the `markdownLinks.ts` `"inlineMath"` comparison (provider-core), and new from
+  upstream: `packages/shared/src/wrappedReport.ts` uses `Map.groupBy`, which apps/web's `lib`
+  (ES2023) does not declare (44 errors in the apps/web typecheck; the file is identical to upstream).
+- **Lint:** all 532 `check:changed` lint errors are on lines unchanged from `origin/main`. Knip lists
+  the same 43 unused fork exports and upstream's `SidebarProjectScopeMenu.tsx`.
+
+---
+
 ## 2026-12-23 — True merge of upstream through `31c16ec5c` (2026-12-23)
 
 1,177 upstream commits since `797aa748f`, done by the `upstream-sync` skill on a scheduled run with
