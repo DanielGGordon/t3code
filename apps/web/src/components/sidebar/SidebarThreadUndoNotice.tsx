@@ -8,6 +8,7 @@ import {
   undoLatestThreadAction,
   useThreadUndoNotice,
 } from "../../hooks/showThreadUndoNotice";
+import { useTouchLayout } from "../../hooks/useTouchLayout";
 import { cn } from "../../lib/utils";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { InlineButton } from "../ui/button";
@@ -60,6 +61,7 @@ const SHORT_SUMMARY = {
 export function SidebarThreadUndoNotice() {
   const notice = useThreadUndoNotice((state) => state.notice);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const touchLayout = useTouchLayout();
   const m = useMessages();
   // Short enough to fit beside the utility icons; screen readers hear the full summary.
   const summary = notice ? m(SHORT_SUMMARY[notice.action]({ count: notice.count })) : null;
@@ -73,6 +75,7 @@ export function SidebarThreadUndoNotice() {
   return (
     <SidebarMenuItem
       className="@container flex min-w-0 flex-1"
+      data-thread-undo={summary ? "" : undefined}
       aria-hidden={!summary}
       inert={!summary}
     >
@@ -84,16 +87,16 @@ export function SidebarThreadUndoNotice() {
         // second line that overflow hides, instead of truncating mid-word. Browse mode
         // reads the button first; the live announcement carries the full sentence.
         className={cn(
-          "flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap gap-x-1 overflow-hidden text-2xs leading-6 whitespace-nowrap text-sidebar-muted-foreground transition-opacity duration-200 ease-out starting:opacity-0",
+          "flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap gap-x-1 overflow-hidden text-2xs leading-6 touch:h-8 touch:text-sm touch:leading-8 whitespace-nowrap text-sidebar-muted-foreground transition-opacity duration-200 ease-out starting:opacity-0",
           !summary && "opacity-0",
         )}
       >
-        <InlineButton className="min-w-0 shrink" onClick={undoLatestThreadAction}>
+        <InlineButton className="min-w-0 shrink touch:px-2" onClick={undoLatestThreadAction}>
           {/* The icon's negative margin cancels its width, so beside the label it sits in
               clipped space; once the label is too wide it wraps away and the icon shows. */}
-          <span className="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden">
-            <Undo2Icon className="-ml-4 h-6 w-4 @max-[1rem]:invisible" />
-            <span>{threadUndoLabel(keybindings, m)}</span>
+          <span className="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden touch:h-8">
+            <Undo2Icon className="-ml-4 h-6 w-4 touch:h-8 @max-[1rem]:invisible" />
+            <span>{touchLayout ? m(msg("Undo")) : threadUndoLabel(keybindings, m)}</span>
           </span>
         </InlineButton>
         <span>{text}</span>
