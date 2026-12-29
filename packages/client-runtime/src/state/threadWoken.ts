@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import type { EnvironmentThreadShell } from "./shell.ts";
-import { canSnooze, threadWokeAt } from "./threadSettled.ts";
+import { canSnooze, snoozeDateAt, threadWokeAt } from "./threadSettled.ts";
 
 /**
  * Every listed thread whose snooze ended and that can snooze again, whether or not the user has
@@ -24,5 +24,5 @@ export function resolveWokenThreads(input: {
 
 /** When "Snooze all woken threads" wakes them: 9:00 local time on the next calendar day. */
 export function wokenThreadsSnoozeUntil(now: Date): string {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9).toISOString();
+  return snoozeDateAt(now, 1, 9, 0).toISOString();
 }

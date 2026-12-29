@@ -241,7 +241,7 @@ function snoozeTimeOfDayLabel(date: Date): string {
 
 // Build the local date and time in one constructor call: advancing a Date that sits
 // in a DST gap (setDate, then setHours) can carry the skipped hour into the next day.
-function snoozeDateAt(base: Date, daysAhead: number, hour: number, minute: number): Date {
+export function snoozeDateAt(base: Date, daysAhead: number, hour: number, minute: number): Date {
   return new Date(base.getFullYear(), base.getMonth(), base.getDate() + daysAhead, hour, minute);
 }
 
