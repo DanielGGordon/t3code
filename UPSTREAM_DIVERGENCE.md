@@ -40,9 +40,8 @@ already made, and so anyone reading the fork understands how it diverges.
 
 780 upstream commits since `0fbfdfe2c`, done by the `upstream-sync` skill on a scheduled run. Only
 14 files conflicted (none mobile, no modify/delete), so the coordinator resolved them without
-subagents. Again almost all fixes (688 `fix`, 72 `perf`, 8 `feat`). Web-facing highlights:
+subagents. Again almost all fixes (688 `fix`, 72 `perf`, 8 `feat`; upstream reverted its "agents can see usage limits" feature in the same window). Web-facing highlights:
 
-- agents can see usage limits when the user allows it;
 - Settings → Sharing lists shared threads and can stop sharing them;
 - a Labs toggle folds background updates once a newer reply replaces them;
 - ChatGPT connections recommend switching to the Codex CLI;
