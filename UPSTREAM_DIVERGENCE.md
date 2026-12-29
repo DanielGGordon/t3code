@@ -36,6 +36,73 @@ already made, and so anyone reading the fork understands how it diverges.
 
 ---
 
+## 2026-12-29 — True merge of upstream through `09a265b66` (2026-12-29)
+
+780 upstream commits since `0fbfdfe2c`, done by the `upstream-sync` skill on a scheduled run. Only
+14 files conflicted (none mobile, no modify/delete), so the coordinator resolved them without
+subagents. Again almost all fixes (688 `fix`, 72 `perf`, 8 `feat`; upstream reverted its "agents can see usage limits" feature in the same window). Web-facing highlights:
+
+- Settings → Sharing lists shared threads and can stop sharing them;
+- a Labs toggle folds background updates once a newer reply replaces them;
+- ChatGPT connections recommend switching to the Codex CLI;
+- Grok Build replaces Cursor in the editor picker;
+- `notifyOnCompletion` watches now survive a server restart (new `launch_notices` table);
+- status.t3.codes (upstream's own infra; not deployed here).
+
+### Migration numbering (offset +4 continues)
+
+Upstream's 187 `RunningNativeSubagentIndex` … 190 `LaunchNotices` (4 new) run at fork ids
+**191–194**; `BUILD_MIGRATION_HEAD` is 194. Upstream marked 188 long; `LONG_MIGRATION_IDS` stays in
+upstream ids mapped through `upstreamMigrationId`. No new prefetch or deadline-breaking ids.
+Upstream's new `Migrations.test.ts` case (multiline inline-code search text) runs to fork 191 then 192. The ledger tests follow. Rehearsed on a full copy of prod's 15.6 GB `statev2.sqlite`:
+ledger 190 → 194 in 1.2 s, a second run did nothing, `quick_check` ok.
+
+### Resolutions worth knowing
+
+- **Queue order:** upstream replaced renumbering the queue behind a steer follow-up with sort keys
+  (`lastQueuePosition`, `steerQueuePosition`, `moveQueuedRun`); the fork's shuffle loop is gone.
+  Every hold release still goes through `withQueueHold`, so the fork's disk-space hold reason is
+  cleared too, including upstream's two new release sites (promote-to-steer and the
+  answered-request release).
+- **Queue resume:** upstream moved the usage-limit and disabled-instance checks into
+  `ensureQueueProviderAvailable`; it gained the fork's `queuedRun` argument so a usage-limit
+  continuation that low disk queued can still start.
+- **Thread launch (MCP):** the fork's "sooner-resetting subscription" pick for an inherited Claude
+  model sits ahead of upstream's new `replaceHiddenModel` defaults and `agentStartedSelection`.
+- **Thread groups on create:** upstream's "a launched thread joins its launcher's group" logic,
+  reading the fork's already-loaded `settings`.
+- **Server startup:** `allowLegacySeed` wraps upstream's new `ServeError` → `UserError` mapping.
+- **Codex models:** the fork's preferred-default warning keeps its precomputed `models`; upstream's
+  reasoning-effort step is applied after it.
+- **`t3_queue` tool:** upstream's shorter promote_to_steer wording plus the fork's `resume` action.
+- **Command palette:** upstream's required `searchScope: "group"` went into the fork's shared
+  new-thread input, so the archived-projects section gets it too.
+- **Keybindings settings:** the fork's chord-aware `parseKeybindingKey` stays; upstream's
+  `normalizeEventKey` import is added.
+- **Context menu fallback:** upstream's titlebar-aware max height plus the fork's touch sizing.
+- **Two new upstream tests** needed fork props: `FileBrowserPanel.browser.test.tsx` passes the
+  re-root props, and `operations/commands.test.ts` stubs the fork's `EnvironmentThreads.prefetch`.
+- **Agent context budget:** re-measured 6965 / 8756 / 66219 (the fork's tools still add 738 bytes).
+- **Translations:** no conflicts; `i18n:check` passes with no regeneration needed.
+
+### Known baseline failures
+
+Same classes as the 2026-12-26 entry (Node 24.22.1 on this box):
+
+- **Server (19):** `ProjectionStore` (9) and `Orchestrator.control-reads` (1) need Node 26's
+  `StatementSync.stat`; `ServerBrowser` (6, up from 3: upstream added recording tests) and
+  `ServerBrowserPage` (1) need `Uint8Array.fromBase64`; `AntigravityDriver` (1) and
+  `AntigravityRuntimeHealth` (1).
+- **Shared (9):** the 8 gt-i18n "I18nConfig … not initialized" failures plus upstream's new
+  `codexMarkdownDirectives` case of the same kind (file identical to upstream).
+- **Typecheck:** only the `markdownLinks.ts` `"inlineMath"` comparison; the `Map.groupBy` errors
+  from the last entry are gone.
+- **Lint / knip:** no new lint errors in the files the merge resolved. Knip lists the same 43 unused
+  fork exports and `SidebarProjectScopeMenu.tsx`, plus the mobile `CacheKeepAliveToggle.tsx`
+  (mobile is not maintained here).
+
+---
+
 ## 2026-12-26 — True merge of upstream through `0fbfdfe2c` (2026-12-26)
 
 820 upstream commits since `31c16ec5c`, done by the `upstream-sync` skill on a scheduled run with

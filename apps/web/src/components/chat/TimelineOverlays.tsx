@@ -34,7 +34,7 @@ export function ScrollToEndButton(props: {
   const touchLayout = useTouchLayout();
   return (
     <div
-      className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
+      className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex select-none justify-center py-1.5"
       style={{ bottom: props.bottom }}
     >
       <Button

@@ -549,6 +549,22 @@ export const migrationEntries = [
   ],
   [189, "FewerEventIndexWrites", () => import("./Migrations/185_FewerEventIndexWrites.ts")],
   [190, "ResumingMessageIndex", () => import("./Migrations/186_ResumingMessageIndex.ts")],
+  [
+    191,
+    "RunningNativeSubagentIndex",
+    () => import("./Migrations/187_RunningNativeSubagentIndex.ts"),
+  ],
+  [
+    192,
+    "RefreshMultilineInlineCodeSearchText",
+    () => import("./Migrations/188_RefreshMultilineInlineCodeSearchText.ts"),
+  ],
+  [
+    193,
+    "SharedSessionSubagentIndexes",
+    () => import("./Migrations/189_SharedSessionSubagentIndexes.ts"),
+  ],
+  [194, "LaunchNotices", () => import("./Migrations/190_LaunchNotices.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -561,7 +577,7 @@ const upstreamMigrationId = (id: number) => (id >= 62 ? id + 4 : id >= 33 ? id +
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set(
   [
     60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149,
-    153, 161, 163, 165, 168, 181, 184, 185, 186,
+    153, 161, 163, 165, 168, 181, 184, 185, 186, 188,
   ].map(upstreamMigrationId),
 );
 
