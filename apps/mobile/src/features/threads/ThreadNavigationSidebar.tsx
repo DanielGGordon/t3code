@@ -846,8 +846,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       now={now}
       snoozeEnvironmentIds={snoozeEnvironmentIds}
       rowPermissionsByEnvironmentId={rowPermissionsByEnvironmentId}
-      resolvedSnoozePresets={resolvedSnoozePresets}
-      snoozePresetsByEnvironmentId={snoozePresetsByEnvironmentId}
       snoozeThreads={threadListActions.snoozeThreads}
     />
   );

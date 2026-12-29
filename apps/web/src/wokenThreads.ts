@@ -1,12 +1,6 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-
-type SnoozeChoice = { readonly snoozedUntil: string };
-
 export interface WokenThreadsOffer {
   readonly count: number;
-  /** Whose snooze presets the menu lists. */
-  readonly environmentId: EnvironmentId;
-  readonly snooze: (choice: SnoozeChoice) => void;
+  readonly snooze: () => void;
 }
 
 let registeredOffer: (() => WokenThreadsOffer | null) | null = null;
