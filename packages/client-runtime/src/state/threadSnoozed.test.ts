@@ -20,7 +20,7 @@ import {
   type ThreadSnoozeShell,
 } from "./threadSettled.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import { resolveWokenThreads, stillWokenThreads } from "./threadWoken.ts";
+import { resolveWokenThreads, wokenThreadsSnoozeUntil } from "./threadWoken.ts";
 import { isExpiredSnoozeRestoreFailure, planThreadUndo, restoreSnooze } from "./threadUndo.ts";
 
 const NOW = "2026-04-10T12:00:00.000Z";
@@ -317,35 +317,22 @@ describe("woken threads", () => {
       settledOverride: null,
       ...extra,
     }) as unknown as EnvironmentThreadShell;
-  const resolve = (threads: ReadonlyArray<EnvironmentThreadShell>, now = NOW) =>
-    resolveWokenThreads({ threads, now, canTriage: () => true });
-
-  it("lists a wake the user already opened and sets aside what cannot snooze", () => {
-    const woken = resolve([
+  it("lists a wake the user already opened and leaves out what cannot snooze", () => {
+    const threads = [
       shell("opened", { snoozedUntil: PAST_WAKE }, { lastVisitedAt: NOW }),
       shell("approval", { snoozedUntil: PAST_WAKE, pending: "approval" }),
       shell("asleep", { snoozedUntil: FUTURE_WAKE }),
       shell("settled", { snoozedUntil: PAST_WAKE }, { settledOverride: "settled" }),
       shell("never-snoozed", {}),
-    ]);
-    expect(woken.ready.map((item) => item.thread.id)).toEqual(["opened"]);
-    expect(woken.blocked.map((item) => item.thread.id)).toEqual(["approval"]);
+    ];
+    const woken = resolveWokenThreads({ threads, now: NOW, canTriage: () => true });
+    expect(woken.map((thread) => thread.id)).toEqual(["opened"]);
   });
 
-  it("leaves out a thread that woke or raised something new after the menu opened", () => {
-    const same = shell("same", { snoozedUntil: PAST_WAKE });
-    const asks = shell("asks", { snoozedUntil: PAST_WAKE });
-    const shown = resolve([same, asks]).ready;
-    const current = resolve([
-      same,
-      shell("asks", {
-        snoozedUntil: PAST_WAKE,
-        pending: "user-input",
-        pendingUserInputAt: "2026-04-10T11:59:00.000Z",
-      }),
-      shell("late", { snoozedUntil: PAST_WAKE }),
-    ]);
-    expect(stillWokenThreads(shown, current).map((thread) => thread.id)).toEqual(["same"]);
+  it("snoozes until 9:00 the next day, before and after 9:00 and over a month end", () => {
+    const until = (now: Date) => new Date(wokenThreadsSnoozeUntil(now));
+    expect(until(localDate(2026, 4, 8, 7))).toEqual(localDate(2026, 4, 9, 9));
+    expect(until(localDate(2026, 4, 30, 23, 30))).toEqual(localDate(2026, 5, 1, 9));
   });
 });
 

@@ -5,7 +5,10 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { resolveWokenThreads, stillWokenThreads } from "@t3tools/client-runtime/state/thread-woken";
+import {
+  resolveWokenThreads,
+  wokenThreadsSnoozeUntil,
+} from "@t3tools/client-runtime/state/thread-woken";
 import {
   buildThreadListItems,
   canLeadThreadList,
@@ -441,10 +444,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.hiddenCount === right.data.hiddenCount &&
     left.data.sidebarPane === right.data.sidebarPane,
   woken: (left, right) =>
-    left.data.count === right.data.count &&
-    left.data.blockedCount === right.data.blockedCount &&
-    left.data.snoozePresetSettings === right.data.snoozePresetSettings &&
-    left.data.sidebarPane === right.data.sidebarPane,
+    left.data.count === right.data.count && left.data.sidebarPane === right.data.sidebarPane,
   shelf: (left, right) =>
     left.data.count === right.data.count &&
     left.data.expanded === right.data.expanded &&
@@ -1214,25 +1214,15 @@ function ChatsContent() {
       now: at,
       canTriage: (id) => snoozeEnvironmentIds.has(id) && operateScopes.get(id)?.denied !== true,
     });
-  const woken = resolveWoken(now);
-  const wokenCount = selectionMode ? 0 : woken.ready.length;
-  const wokenBlockedCount = woken.blocked.length;
-  const wokenPresetSettings =
-    woken.ready[0] === undefined
-      ? undefined
-      : listEnvironments.snoozePresetsByEnvironmentId.get(woken.ready[0].thread.environmentId);
+  const wokenCount = selectionMode ? 0 : resolveWoken(now).length;
   const latestResolveWokenRef = useRef(resolveWoken);
   useLayoutEffect(() => {
     latestResolveWokenRef.current = resolveWoken;
   });
-  // What the menu offered to snooze, so a thread that wakes while it is open is left alone.
-  const openWokenMenu = useCallback(() => {
-    const shown = latestResolveWokenRef.current(new Date().toISOString()).ready;
-    return (snoozedUntil: string) => {
-      const current = latestResolveWokenRef.current(new Date().toISOString());
-      const targets = stillWokenThreads(shown, current);
-      if (targets.length > 0) void Actions.snoozeThreads(targets, snoozedUntil);
-    };
+  const snoozeWokenThreads = useCallback(() => {
+    const now = new Date();
+    const targets = latestResolveWokenRef.current(now.toISOString());
+    if (targets.length > 0) void Actions.snoozeThreads(targets, wokenThreadsSnoozeUntil(now));
   }, []);
 
   const startMultiSelect = useCallback(
@@ -1695,9 +1685,7 @@ function ChatsContent() {
               key: "woken",
               data: {
                 count: wokenCount,
-                blockedCount: wokenBlockedCount,
-                snoozePresetSettings: wokenPresetSettings,
-                onOpen: openWokenMenu,
+                onPress: snoozeWokenThreads,
                 sidebarPane: inSidebar,
               },
             },
@@ -1764,9 +1752,7 @@ function ChatsContent() {
     olderSettledState,
     showMoreSettled,
     wokenCount,
-    wokenBlockedCount,
-    wokenPresetSettings,
-    openWokenMenu,
+    snoozeWokenThreads,
     rows,
     inSidebar,
   ]);

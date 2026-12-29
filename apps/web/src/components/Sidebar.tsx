@@ -37,8 +37,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
   resolveWokenThreads,
-  stillWokenThreads,
-  type WokenThread,
+  wokenThreadsSnoozeUntil,
 } from "@t3tools/client-runtime/state/thread-woken";
 import {
   asLaunchingThread,
@@ -3139,21 +3138,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       canTriage: (id) => serverConfigs.has(id) && threadTriagePermitted(id),
     });
   const wokenThreads = resolveWoken(snoozeNow);
-  const snoozeWokenThreads = useStableCallback(
-    (shown: ReadonlyArray<WokenThread>, preset: Pick<SnoozePreset, "snoozedUntil">) => {
-      const targets = stillWokenThreads(shown, resolveWoken(new Date().toISOString()));
-      if (targets.length > 0) void snoozeThreads(targets, preset);
-    },
-  );
+  const snoozeWokenThreads = useStableCallback(() => {
+    const now = new Date();
+    const targets = resolveWoken(now.toISOString());
+    if (targets.length > 0) {
+      void snoozeThreads(targets, { snoozedUntil: wokenThreadsSnoozeUntil(now) });
+    }
+  });
   const readWokenOffer = useStableCallback(() => {
-    const { ready } = resolveWoken(new Date().toISOString());
-    return ready[0] === undefined
-      ? null
-      : {
-          count: ready.length,
-          environmentId: ready[0].thread.environmentId,
-          snooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => snoozeWokenThreads(ready, preset),
-        };
+    const count = resolveWoken(new Date().toISOString()).length;
+    return count === 0 ? null : { count, snooze: snoozeWokenThreads };
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's woken threads in the module-level registry the command palette reads
   useEffect(() => registerWokenThreads(readWokenOffer), [readWokenOffer]);
@@ -4040,7 +4034,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ) : null}
             {isSearchingThreads || showRecentSearches ? null : (
               <SidebarWokenThreads
-                woken={wokenThreads}
+                count={wokenThreads.length}
+                now={snoozeNow}
                 touchLayout={touchLayout}
                 timestampFormat={timestampFormat}
                 onSnooze={snoozeWokenThreads}

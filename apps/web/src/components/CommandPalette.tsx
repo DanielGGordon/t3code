@@ -1,8 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { readWokenThreads } from "../wokenThreads";
-import { requestCustomSnooze } from "./customSnoozeDialogStore";
-import { pickSnoozePreset, resolveSnoozePresets } from "./Sidebar.snooze";
+import { formatShortTimestamp } from "../timestampFormat";
 import { type MessageResolver } from "../i18n/messages";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -207,6 +206,7 @@ import {
 } from "../rightPanelStore";
 import { getLatestThreadForProject, sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { wokenThreadsSnoozeUntil } from "@t3tools/client-runtime/state/thread-woken";
 import {
   cn,
   getLocalFileManagerName,
@@ -1700,58 +1700,22 @@ function OpenCommandPaletteDialog(props: {
 
   const wokenThreads = readWokenThreads();
   if (wokenThreads !== null) {
-    const { count, environmentId: presetEnvironmentId, snooze } = wokenThreads;
-    const presets = resolveSnoozePresets(openedAt, timestampFormat, presetEnvironmentId, messages);
+    const { count, snooze } = wokenThreads;
+    const time = formatShortTimestamp(wokenThreadsSnoozeUntil(openedAt), timestampFormat);
     actionItems.push({
-      kind: "submenu",
+      kind: "action",
       value: "action:snooze-woken-threads",
       searchTerms: ["hide all woken threads", "snooze again", "resnooze", "re-snooze", "woke"],
-      title: gt`${plural(
+      title: gt`Snooze all woken threads`,
+      description: gt`${plural(
         { count },
         {
-          one: part`Hide ${{ count }} woken thread`,
-          other: part`Hide ${{ count }} woken threads`,
+          one: part`${{ count }} thread, until ${{ time }} tomorrow`,
+          other: part`${{ count }} threads, until ${{ time }} tomorrow`,
         },
       )}`,
       icon: <AlarmClockIcon className={ITEM_ICON_CLASS} />,
-      addonIcon: <AlarmClockIcon className={ADDON_ICON_CLASS} />,
-      groups: [
-        {
-          value: "snooze-woken-threads",
-          label: gt`Snooze until`,
-          items: [
-            ...presets.map((preset) => ({
-              kind: "action" as const,
-              value: `action:snooze-woken-threads:${preset.id}`,
-              searchTerms: [],
-              title: preset.label,
-              ...(preset.whenLabel ? { description: preset.whenLabel } : {}),
-              icon: <AlarmClockIcon className={ITEM_ICON_CLASS} />,
-              run: async () => {
-                const picked = pickSnoozePreset(
-                  presets,
-                  preset.id,
-                  timestampFormat,
-                  presetEnvironmentId,
-                  messages,
-                );
-                if (picked) snooze(picked);
-              },
-            })),
-            {
-              kind: "action" as const,
-              value: "action:snooze-woken-threads:custom",
-              searchTerms: [],
-              title: gt`Custom…`,
-              icon: <AlarmClockIcon className={ITEM_ICON_CLASS} />,
-              run: async () => {
-                const choice = await requestCustomSnooze();
-                if (choice) snooze(choice);
-              },
-            },
-          ],
-        },
-      ],
+      run: async () => snooze(),
     });
   }
 

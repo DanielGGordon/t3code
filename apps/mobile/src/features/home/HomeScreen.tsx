@@ -1088,8 +1088,6 @@ export function HomeScreen(props: HomeScreenProps) {
           now={now}
           snoozeEnvironmentIds={snoozeEnvironmentIds}
           rowPermissionsByEnvironmentId={rowPermissionsByEnvironmentId}
-          resolvedSnoozePresets={resolvedSnoozePresets}
-          snoozePresetsByEnvironmentId={snoozePresetsByEnvironmentId}
           snoozeThreads={props.bulkActions.snoozeThreads}
         />
       )}
