@@ -239,6 +239,10 @@ describe("reconcileMigrationLedger", () => {
         [188, "LatestAuthoredMessageIndex"],
         [189, "FewerEventIndexWrites"],
         [190, "ResumingMessageIndex"],
+        [191, "RunningNativeSubagentIndex"],
+        [192, "RefreshMultilineInlineCodeSearchText"],
+        [193, "SharedSessionSubagentIndexes"],
+        [194, "LaunchNotices"],
       ]);
       assert.deepStrictEqual(yield* readLedger, migrationManifest);
 
@@ -334,7 +338,7 @@ describe("reconcileMigrationLedger", () => {
           90,
           91,
           92,
-          ...range(93, 191),
+          ...range(93, 195),
         ],
       );
       assert.deepStrictEqual(yield* readLedger, migrationManifest);
