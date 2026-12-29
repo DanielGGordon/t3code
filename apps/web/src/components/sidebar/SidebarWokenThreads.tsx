@@ -3,6 +3,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { T, useGT } from "gt-react";
 import { AlarmClockIcon } from "lucide-react";
 
+import { cn } from "../../lib/utils";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton } from "../ui/sidebar";
@@ -34,7 +35,7 @@ export function SidebarWokenThreads(props: {
       }
     >
       <AlarmClockIcon />
-      <span className="min-w-0 flex-1 truncate">
+      <span className={cn("min-w-0 flex-1", props.touchLayout ? "whitespace-normal" : "truncate")}>
         <T>Snooze all woken threads</T>
       </span>
       <span className="tabular-nums">{props.count}</span>
