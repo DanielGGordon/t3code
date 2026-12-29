@@ -1058,7 +1058,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarLookups(excludedEnvironmentIds);
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
-  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const { isMobile, setOpenMobile, isMobileSheetOpen } = useSidebarMobile();
   const composerRef = useComposerHandleContext();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   // Touch layout always confirms: a stray tap in a moving car must never
@@ -1773,11 +1773,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return mapping;
   })();
 
-  const navigateToThread = (threadRef: ScopedThreadRef, state?: HistoryState) => {
+  const navigateToThread = (
+    threadRef: ScopedThreadRef,
+    state?: HistoryState,
+    options?: { keepMobileSheetOpen?: boolean },
+  ) => {
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
-    if (isMobile) {
+    if (isMobile && !options?.keepMobileSheetOpen) {
       setOpenMobile(false);
     }
     return router.navigate({
@@ -1989,6 +1993,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     wrap = true,
   ): (() => void) | null => {
     if (readRouteThreadKey(router) !== threadKey) return null;
+    // Swiping or sweeping a row in the open sheet advances the chat behind it, not the sheet.
+    const keepMobileSheetOpen = isMobile && isMobileSheetOpen();
     const shell = threadByKeyRef.current.get(threadKey);
     const orderedKeys = orderedThreadKeysRef.current;
     const settledKeys = settledThreadKeysRef.current;
@@ -2021,7 +2027,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !effectiveSnoozed(thread, { now })
         );
       });
-      if (nextRef) navigateToThread(nextRef);
+      if (nextRef) navigateToThread(nextRef, undefined, { keepMobileSheetOpen });
       else if (shell) {
         void handleNewThread(
           readNewThreadProjectRef(scopeProjectRef(shell.environmentId, shell.projectId)),

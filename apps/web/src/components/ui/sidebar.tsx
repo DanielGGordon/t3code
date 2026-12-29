@@ -91,7 +91,10 @@ type SidebarInstanceContextProps = {
   side: "left" | "right";
 };
 
-type SidebarMobileContextProps = Pick<SidebarContextProps, "isMobile" | "setOpenMobile">;
+type SidebarMobileContextProps = Pick<SidebarContextProps, "isMobile" | "setOpenMobile"> & {
+  /** Read at event time: `openMobile` itself would re-render the thread list on every toggle. */
+  isMobileSheetOpen: () => boolean;
+};
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
 // Unchanged by open and close, so the thread list does not re-render every row on each toggle.
@@ -222,6 +225,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     getSnapshot: () => state,
     setOpen,
     setOpenMobile,
+    isOpenMobile: () => state.openMobile,
     toggle: () =>
       isMobileViewport() || state.fullScreen
         ? setOpenMobile(!state.openMobile)
@@ -285,7 +289,11 @@ function SidebarProvider({
     toggleFullScreenSidebar: store.toggleFullScreen,
     onCollapse: store.onCollapse,
   };
-  const mobileContextValue = { isMobile, setOpenMobile: store.setOpenMobile };
+  const mobileContextValue = {
+    isMobile,
+    setOpenMobile: store.setOpenMobile,
+    isMobileSheetOpen: store.isOpenMobile,
+  };
 
   return (
     <SidebarContext value={contextValue}>
