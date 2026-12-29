@@ -91,12 +91,14 @@ export function SidebarThreadUndoNotice() {
           !summary && "opacity-0",
         )}
       >
-        <InlineButton className="min-w-0 shrink touch:px-2" onClick={undoLatestThreadAction}>
+        <InlineButton className="min-w-0 shrink" onClick={undoLatestThreadAction}>
           {/* The icon's negative margin cancels its width, so beside the label it sits in
               clipped space; once the label is too wide it wraps away and the icon shows. */}
           <span className="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden touch:h-8">
             <Undo2Icon className="-ml-4 h-6 w-4 touch:h-8 @max-[1rem]:invisible" />
-            <span>{touchLayout ? m(msg("Undo")) : threadUndoLabel(keybindings, m)}</span>
+            <span className="touch:px-2">
+              {touchLayout ? m(msg("Undo")) : threadUndoLabel(keybindings, m)}
+            </span>
           </span>
         </InlineButton>
         <span>{text}</span>
