@@ -222,18 +222,23 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
+// While an undo is offered, a narrow footer has no room for it beside every icon.
+const YIELDS_TO_UNDO = "@max-[22rem]:group-has-[[data-thread-undo]]/utility:hidden";
+
 function SidebarUtilityItem({
   icon,
   label,
   onClick,
+  yieldsToUndo = true,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
+  yieldsToUndo?: boolean;
 }) {
   return (
     // Shrinks only when the footer row runs out of room.
-    <SidebarMenuItem className="min-w-0 *:max-w-full">
+    <SidebarMenuItem className={cn("min-w-0 *:max-w-full", yieldsToUndo && YIELDS_TO_UNDO)}>
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
@@ -261,7 +266,12 @@ const SidebarHostStats = memo(function SidebarHostStats() {
   // Ambient telemetry is parked-time reading; the car's half-size viewport
   // squashes it, so drive density hides it (it returns with the full window).
   return (
-    <div className="ml-auto flex h-full min-w-0 flex-1 items-center justify-end drive:hidden">
+    <div
+      className={cn(
+        "ml-auto flex h-full min-w-0 flex-1 items-center justify-end drive:hidden",
+        YIELDS_TO_UNDO,
+      )}
+    >
       <Component stats={stats} history={history} />
     </div>
   );
@@ -320,7 +330,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 
   return (
     // Keep room for undo and updates at the minimum sidebar width.
-    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+    <SidebarMenu className="group/utility flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -346,6 +356,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             }
             label={gt`Settings`}
             onClick={handleSettingsClick}
+            yieldsToUndo={false}
           />
           {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
             <SidebarUtilityItem
