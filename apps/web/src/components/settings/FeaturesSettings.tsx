@@ -1,6 +1,7 @@
 import {
   ActivityIcon,
   BellIcon,
+  ChartNoAxesColumnIcon,
   FileKeyIcon,
   GitBranchIcon,
   KeyboardIcon,
@@ -11,9 +12,10 @@ import {
   PlayIcon,
   ShieldIcon,
   SparklesIcon,
+  GiftIcon,
   SquareArrowOutUpRightIcon,
 } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode } from "react";
 import {
   type ClientSettings,
@@ -22,8 +24,16 @@ import {
   type SidebarHostStatsStyle,
 } from "@t3tools/contracts/settings";
 
-import { HOST_STATS_PICKER_STYLES, HOST_STATS_VARIANTS } from "../host-stats/variants";
+import {
+  NAVIGATION_ENTRY_LABELS,
+  OPTIONAL_NAVIGATION_ENTRIES,
+} from "@t3tools/client-runtime/navigation-entries";
 
+import { HOST_STATS_PICKER_STYLES, HOST_STATS_VARIANTS } from "../host-stats/variants";
+import { IssueGlyph } from "../issue/issuePresentation";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { useCondensedChrome } from "../../hooks/useTouchLayout";
 import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { resolveHeaderControlVisibility } from "../../lib/headerControlVisibility";
@@ -90,6 +100,93 @@ function visibilityStatusLabel(visibility: HeaderControlVisibility, condensed: b
   return visibility === "show" ? "Always shown on this device" : "Hidden on this device";
 }
 
+const FOOTER_NAVIGATION_ICONS = {
+  pullRequests: PullRequestGlyph.pullRequest,
+  issues: IssueGlyph.issue,
+  usage: ChartNoAxesColumnIcon,
+} as const;
+
+function FooterIconTitle({ icon, label }: { icon: ReactNode; label: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {icon}
+      {label}
+    </span>
+  );
+}
+
+/** One switch per icon in the sidebar's bottom row. Settings itself always stays. */
+function SidebarFooterIconsSection() {
+  const gt = useGT();
+  const m = useMessages();
+  // The same list General → Navigation entries edits, so the two never disagree.
+  const [hiddenEntries, setHiddenEntries] = useHiddenNavigationEntries();
+  const asksPageEnabled = useClientSettings((s) => s.asksPageEnabled);
+  const wrappedVisible = useClientSettings((s) => s.sidebarWrappedVisible);
+  const setEntryVisible = (entry: (typeof OPTIONAL_NAVIGATION_ENTRIES)[number], visible: boolean) =>
+    setHiddenEntries((current) =>
+      visible ? current.filter((value) => value !== entry) : [...new Set([...current, entry])],
+    );
+  const navigationRows = OPTIONAL_NAVIGATION_ENTRIES.map((entry) => {
+    const Icon = FOOTER_NAVIGATION_ICONS[entry];
+    const label = m(NAVIGATION_ENTRY_LABELS[entry]);
+    return (
+      <SettingsRow
+        key={entry}
+        title={<FooterIconTitle icon={<Icon className="size-3.5" />} label={label} />}
+        description={
+          entry === "usage"
+            ? gt`Opens the usage page with your provider limits and token history.`
+            : entry === "pullRequests"
+              ? gt`Opens the pull request list. Shown only when a source control provider is connected.`
+              : gt`Opens the issue list. Shown only when an issue tracker is connected.`
+        }
+        control={
+          <Switch
+            checked={!hiddenEntries.includes(entry)}
+            onCheckedChange={(checked) => setEntryVisible(entry, checked)}
+            aria-label={gt`Show ${{ label }} at the bottom of the sidebar`}
+          />
+        }
+      />
+    );
+  });
+  return (
+    <SettingsSection title={gt`Sidebar footer icons`}>
+      {navigationRows}
+      <SettingsRow
+        title={
+          <FooterIconTitle
+            icon={<MessageCircleQuestionIcon className="size-3.5" />}
+            label={<T context="page listing what agents are waiting on the user for">Needs you</T>}
+          />
+        }
+        description={gt`Counts the threads waiting on you and lists what each one needs. It reads the “Needs from you” line of the TL;DR that ends an agent's last reply.`}
+        control={
+          <Switch
+            checked={asksPageEnabled}
+            onCheckedChange={(checked) => updateClientSettings({ asksPageEnabled: checked })}
+            aria-label={gt`Needs you`}
+          />
+        }
+      />
+      <SettingsRow
+        title={
+          <FooterIconTitle icon={<GiftIcon className="size-3.5" />} label={gt`Wrapped 2026`} />
+        }
+        description={gt`Your year in T3 Code. Hiding the button leaves Wrapped in the command palette.`}
+        control={
+          <Switch
+            checked={wrappedVisible}
+            onCheckedChange={(checked) => updateClientSettings({ sidebarWrappedVisible: checked })}
+            aria-label={gt`Show Wrapped 2026 at the bottom of the sidebar`}
+          />
+        }
+      />
+    </SettingsSection>
+  );
+}
+
 export function FeaturesSettingsPanel() {
   const gt = useGT();
   const condensed = useCondensedChrome();
@@ -105,7 +202,6 @@ export function FeaturesSettingsPanel() {
     composerKeyboardOnDemand: s.composerKeyboardOnDemand,
     touchLayout: s.touchLayout,
     touchLayoutOnPhones: s.touchLayoutOnPhones,
-    asksPageEnabled: s.asksPageEnabled,
     alfredTodosEnabled: s.alfredTodosEnabled,
     sidebarHostStatsVisible: s.sidebarHostStatsVisible,
     sidebarHostStatsStyle: s.sidebarHostStatsStyle,
@@ -266,6 +362,7 @@ export function FeaturesSettingsPanel() {
           }
         />
       </SettingsSection>
+      <SidebarFooterIconsSection />
       <SettingsSection title="Sidebar">
         <SettingsRow
           title={
@@ -282,22 +379,6 @@ export function FeaturesSettingsPanel() {
                 updateSettings({ composerAutoRuntimeModeVisible: checked })
               }
               aria-label="Offer the Auto runtime mode in the composer"
-            />
-          }
-        />
-        <SettingsRow
-          title={
-            <span className="inline-flex items-center gap-1.5">
-              <MessageCircleQuestionIcon className="size-3.5" />
-              <T context="page listing what agents are waiting on the user for">Needs you</T>
-            </span>
-          }
-          description={gt`Add a button at the bottom of the sidebar that counts the threads waiting on you and lists what each one needs. It reads the “Needs from you” line of the TL;DR that ends an agent's last reply.`}
-          control={
-            <Switch
-              checked={settings.asksPageEnabled}
-              onCheckedChange={(checked) => updateSettings({ asksPageEnabled: checked })}
-              aria-label={gt`Needs you`}
             />
           }
         />

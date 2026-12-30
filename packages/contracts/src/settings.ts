@@ -694,6 +694,9 @@ export const ClientSettingsSchema = Schema.Struct({
   headerUsageWeeklyVisible: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // Sidebar entry for `/asks`, the list of threads whose last reply asks the user for something.
   asksPageEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Wrapped 2026 button in the sidebar footer. Hiding it leaves the page reachable from the command
+  // palette.
+  sidebarWrappedVisible: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Alfred's to-do list docked at the bottom of the desktop sidebar. Draws nothing on a server
   // with no Alfred configured.
   alfredTodosEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
