@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { ALFRED_TODOS_ROUTE_PATH } from "@t3tools/contracts/alfredTodos";
 import { ASKS_ROUTE_PATH } from "@t3tools/contracts/asks";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
@@ -16,6 +17,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
+import * as AlfredTodos from "./AlfredTodos.ts";
 import * as Asks from "./Asks.ts";
 import {
   FORK_CLAUDE_IMPORT_ROUTE_PATH,
@@ -127,6 +129,15 @@ function run(request: Request, calls: Array<unknown>) {
         return { rows: [] };
       }),
   });
+  const noTodos = { configured: true, boardUrl: null, todos: [] };
+  const alfredTodos = AlfredTodos.AlfredTodos.of({
+    list: Effect.succeed(noTodos),
+    act: (action) =>
+      Effect.sync(() => {
+        calls.push({ alfredTodo: action });
+        return noTodos;
+      }),
+  });
   return Effect.acquireUseRelease(
     Effect.sync(() =>
       HttpRouter.toWebHandler(forkRouteLayer.pipe(Layer.provide(NodeServices.layer)), {
@@ -141,6 +152,7 @@ function run(request: Request, calls: Array<unknown>) {
             Context.add(ClaudeTranscriptSync.ClaudeTranscriptSync, sync),
             Context.add(ClaudeResumeBindings.ClaudeResumeBindings, bindings),
             Context.add(Asks.Asks, asks),
+            Context.add(AlfredTodos.AlfredTodos, alfredTodos),
             Context.add(ServerLifecycleEvents.ServerLifecycleEvents, lifecycleEvents),
             Context.add(ThreadManagementService.ThreadManagementService, threads),
             Context.add(ScheduledTaskService.ScheduledTaskService, scheduledTasks),
@@ -381,5 +393,26 @@ it.effect("lists the asks for any session that can read threads", () =>
     expect((yield* get("?hours=soon", READ_ONLY_TOKEN)).status).toBe(400);
     expect((yield* get("")).status).toBe(401);
     expect(calls).toEqual([{ asks: { hours: 24 } }]);
+  }),
+);
+
+it.effect("changes a to-do only for a session that can operate", () =>
+  Effect.gen(function* () {
+    const calls: Array<unknown> = [];
+    const complete = { action: "complete", id: 7 };
+    expect(
+      (yield* run(post(ALFRED_TODOS_ROUTE_PATH, complete, READ_ONLY_TOKEN), calls)).status,
+    ).toBe(403);
+    const invalid = post(
+      ALFRED_TODOS_ROUTE_PATH,
+      { action: "complete", id: "7/../8" },
+      OPERATE_TOKEN,
+    );
+    expect((yield* run(invalid, calls)).status).toBe(400);
+    expect(calls).toEqual([]);
+    expect((yield* run(post(ALFRED_TODOS_ROUTE_PATH, complete, OPERATE_TOKEN), calls)).status).toBe(
+      200,
+    );
+    expect(calls).toEqual([{ alfredTodo: complete }]);
   }),
 );

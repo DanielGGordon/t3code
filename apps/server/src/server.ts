@@ -255,6 +255,7 @@ import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as HistoryReads from "./diagnostics/HistoryReads.ts";
 import * as VoiceTranscription from "./voice/VoiceTranscription.ts";
 import { voiceTranscriptionRouteLayer } from "./voice/http.ts";
+import * as AlfredTodos from "./fork/AlfredTodos.ts";
 import * as Asks from "./fork/Asks.ts";
 import { forkRouteLayer } from "./fork/http.ts";
 import * as NotificationService from "./notifications/NotificationService.ts";
@@ -899,6 +900,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   NotificationService.layer,
   // Fork: GET /api/fork/asks.
   Asks.layer,
+  // Fork: /api/fork/alfred/todos.
+  AlfredTodos.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   Layer.effectDiscard(
     Effect.gen(function* () {

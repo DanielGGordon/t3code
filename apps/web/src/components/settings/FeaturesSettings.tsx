@@ -4,6 +4,7 @@ import {
   FileKeyIcon,
   GitBranchIcon,
   KeyboardIcon,
+  NotebookTabsIcon,
   MessageCircleQuestionIcon,
   SmartphoneIcon,
   TabletSmartphoneIcon,
@@ -105,6 +106,7 @@ export function FeaturesSettingsPanel() {
     touchLayout: s.touchLayout,
     touchLayoutOnPhones: s.touchLayoutOnPhones,
     asksPageEnabled: s.asksPageEnabled,
+    alfredTodosEnabled: s.alfredTodosEnabled,
     sidebarHostStatsVisible: s.sidebarHostStatsVisible,
     sidebarHostStatsStyle: s.sidebarHostStatsStyle,
   }));
@@ -296,6 +298,22 @@ export function FeaturesSettingsPanel() {
               checked={settings.asksPageEnabled}
               onCheckedChange={(checked) => updateSettings({ asksPageEnabled: checked })}
               aria-label={gt`Needs you`}
+            />
+          }
+        />
+        <SettingsRow
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <NotebookTabsIcon className="size-3.5" />
+              <T context="the user's personal to-do list">To-dos</T>
+            </span>
+          }
+          description={gt`Alfred's to-do list in the sidebar, five at a time. Hiding it lasts 2 hours, less each time you hide it again that day, then it comes back by itself. Desktop layout only.`}
+          control={
+            <Switch
+              checked={settings.alfredTodosEnabled}
+              onCheckedChange={(checked) => updateSettings({ alfredTodosEnabled: checked })}
+              aria-label={gt`To-dos`}
             />
           }
         />
