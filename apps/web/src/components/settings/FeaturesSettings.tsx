@@ -4,6 +4,7 @@ import {
   FileKeyIcon,
   GitBranchIcon,
   KeyboardIcon,
+  ListTodoIcon,
   MessageCircleQuestionIcon,
   SmartphoneIcon,
   TabletSmartphoneIcon,
@@ -105,6 +106,7 @@ export function FeaturesSettingsPanel() {
     touchLayout: s.touchLayout,
     touchLayoutOnPhones: s.touchLayoutOnPhones,
     asksPageEnabled: s.asksPageEnabled,
+    alfredTodosEnabled: s.alfredTodosEnabled,
     sidebarHostStatsVisible: s.sidebarHostStatsVisible,
     sidebarHostStatsStyle: s.sidebarHostStatsStyle,
   }));
@@ -296,6 +298,22 @@ export function FeaturesSettingsPanel() {
               checked={settings.asksPageEnabled}
               onCheckedChange={(checked) => updateSettings({ asksPageEnabled: checked })}
               aria-label={gt`Needs you`}
+            />
+          }
+        />
+        <SettingsRow
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <ListTodoIcon className="size-3.5" />
+              <T context="the user's personal to-do list">To-dos</T>
+            </span>
+          }
+          description={gt`Dock Alfred's to-do list at the bottom of the sidebar, five at a time: newest, urgent, due or quick. Hiding it lasts 2 hours, half as long each time you hide it again that day (completing a to-do wins a step back), and then it comes back by itself. Desktop layout only, and only on a server that is connected to Alfred.`}
+          control={
+            <Switch
+              checked={settings.alfredTodosEnabled}
+              onCheckedChange={(checked) => updateSettings({ alfredTodosEnabled: checked })}
+              aria-label={gt`To-dos`}
             />
           }
         />
