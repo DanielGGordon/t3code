@@ -3713,6 +3713,8 @@
   "5ac1024352ce36a5": "Settings content",
   "dc06ede61ff5d1cc": "Restore device defaults",
   "dc82afec0b71a847": ["Reconnect ", { "i": 1, "v": "v" }, " to change its settings."],
+  "df306f4a5c7efac2": ["Project slot ", ["projectSlot"], " is empty"],
+  "07a13b80f0910e49": "Pick its project in Settings → Keybindings.",
   "886648d451e3a22e": "Preview is desktop-only",
   "5941315e5a7107f4": "Open T3 Code in the desktop app to use the in-app preview.",
   "ea57f4b5a0a6b25f": [["mode", "select", { "light": "Appearance: Light", "other": "Appearance: Dark", "system": "Appearance: System" }]],

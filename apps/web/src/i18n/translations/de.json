@@ -4366,6 +4366,8 @@
   "5ac1024352ce36a5": "Inhalt der Einstellungen",
   "dc06ede61ff5d1cc": "Gerätestandards wiederherstellen",
   "dc82afec0b71a847": ["Verbinde ", { "i": 1, "v": "v" }, " neu, um die Einstellungen zu ändern."],
+  "df306f4a5c7efac2": ["Projektplatz ", ["projectSlot"], " ist leer"],
+  "07a13b80f0910e49": "Wähle sein Projekt unter Einstellungen → Tastenkürzel.",
   "886648d451e3a22e": "Vorschau nur auf dem Desktop",
   "5941315e5a7107f4": "Öffne T3 Code in der Desktop-App, um die App-Vorschau zu nutzen.",
   "ea57f4b5a0a6b25f": [["mode", "select", { "light": "Darstellung: Hell", "other": "Darstellung: Dunkel", "system": "Darstellung: System" }]],

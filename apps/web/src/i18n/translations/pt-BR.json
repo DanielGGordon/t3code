@@ -4165,6 +4165,8 @@
   "5ac1024352ce36a5": "Conteúdo das configurações",
   "dc06ede61ff5d1cc": "Restaurar padrões do dispositivo",
   "dc82afec0b71a847": ["Reconecte ", { "i": 1, "v": "v" }, " para alterar as configurações."],
+  "df306f4a5c7efac2": ["O espaço de projeto ", ["projectSlot"], " está vazio"],
+  "07a13b80f0910e49": "Escolha o projeto em Configurações → Atalhos de teclado.",
   "886648d451e3a22e": "A pré-visualização é exclusiva do desktop",
   "5941315e5a7107f4": "Abra o T3 Code no app para desktop para usar a pré-visualização no app.",
   "ea57f4b5a0a6b25f": [["mode", "select", { "light": "Aparência: clara", "other": "Aparência: escura", "system": "Aparência: sistema" }]],

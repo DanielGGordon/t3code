@@ -4232,6 +4232,8 @@
   "5ac1024352ce36a5": "Contenu des paramètres",
   "dc06ede61ff5d1cc": "Rétablir les valeurs par défaut de l’appareil",
   "dc82afec0b71a847": ["Reconnectez ", { "i": 1, "v": "v" }, " pour modifier ses paramètres."],
+  "df306f4a5c7efac2": ["L’emplacement de projet ", ["projectSlot"], " est vide"],
+  "07a13b80f0910e49": "Choisis son projet dans Paramètres → Raccourcis clavier.",
   "886648d451e3a22e": "L’aperçu est réservé à l’app desktop",
   "5941315e5a7107f4": "Ouvrez T3 Code dans l’app desktop pour utiliser l’aperçu intégré.",
   "ea57f4b5a0a6b25f": [["mode", "select", { "light": "Apparence : clair", "other": "Apparence : sombre", "system": "Apparence : système" }]],

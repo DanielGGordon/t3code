@@ -3965,6 +3965,8 @@
   "5ac1024352ce36a5": "Inställningsinnehåll",
   "dc06ede61ff5d1cc": "Återställ enhetens standardvärden",
   "dc82afec0b71a847": ["Återanslut ", { "i": 1, "v": "v" }, " för att ändra dess inställningar."],
+  "df306f4a5c7efac2": ["Projektplats ", ["projectSlot"], " är tom"],
+  "07a13b80f0910e49": "Välj dess projekt under Inställningar → Kortkommandon.",
   "886648d451e3a22e": "Förhandsvisning finns bara i skrivbordsappen",
   "5941315e5a7107f4": "Öppna T3 Code i skrivbordsappen för att använda förhandsvisningen i appen.",
   "ea57f4b5a0a6b25f": [["mode", "select", { "light": "Utseende: ljust", "other": "Utseende: mörkt", "system": "Utseende: system" }]],

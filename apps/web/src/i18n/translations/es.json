@@ -4201,6 +4201,8 @@
   "5ac1024352ce36a5": "Contenido de los ajustes",
   "dc06ede61ff5d1cc": "Restaurar los valores predeterminados del dispositivo",
   "dc82afec0b71a847": ["Vuelve a conectar ", { "i": 1, "v": "v" }, " para cambiar sus ajustes."],
+  "df306f4a5c7efac2": ["La ranura de proyecto ", ["projectSlot"], " está vacía"],
+  "07a13b80f0910e49": "Elige su proyecto en Ajustes → Atajos de teclado.",
   "886648d451e3a22e": "La vista previa solo está en el escritorio",
   "5941315e5a7107f4": "Abre T3 Code en la app de escritorio para usar la vista previa integrada.",
   "ea57f4b5a0a6b25f": [["mode", "select", { "light": "Apariencia: clara", "other": "Apariencia: oscura", "system": "Apariencia: sistema" }]],

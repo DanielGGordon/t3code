@@ -4743,6 +4743,8 @@
   "5ac1024352ce36a5": "Treść ustawień",
   "dc06ede61ff5d1cc": "Przywróć ustawienia domyślne urządzenia",
   "dc82afec0b71a847": ["Połącz ponownie ", { "i": 1, "v": "v" }, " aby zmienić jego ustawienia."],
+  "df306f4a5c7efac2": ["Miejsce na projekt ", ["projectSlot"], " jest puste"],
+  "07a13b80f0910e49": "Wybierz jego projekt w Ustawienia → Skróty klawiszowe.",
   "886648d451e3a22e": "Podgląd tylko na desktopie",
   "5941315e5a7107f4": "Otwórz T3 Code w aplikacji desktopowej, aby korzystać z podglądu w aplikacji.",
   "ea57f4b5a0a6b25f": [["mode", "select", { "light": "Wygląd: Jasny", "other": "Wygląd: Ciemny", "system": "Wygląd: Systemowy" }]],

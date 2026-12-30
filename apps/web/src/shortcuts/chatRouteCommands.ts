@@ -78,8 +78,8 @@ export function startThreadInProjectSlot(
     toastManager.add(
       stackedThreadToast({
         type: "info",
-        title: `Project slot ${projectSlot} is empty`,
-        description: "Pick its project in Settings → Keybindings.",
+        title: mSource(msg`Project slot ${{ projectSlot }} is empty`),
+        description: mSource(msg("Pick its project in Settings → Keybindings.")),
       }),
     );
     return;
