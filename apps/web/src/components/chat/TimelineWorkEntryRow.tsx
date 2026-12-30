@@ -674,7 +674,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       : null;
   const plainBody = expandedBody ? (
     <TouchCollapsibleBlock text={expandedBody}>
-      <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
+      <pre aria-keyshortcuts="Space Shift+Space" className={toolCallExpandedBodyClassName}>
+        {expandedBody}
+      </pre>
     </TouchCollapsibleBlock>
   ) : null;
   const showsPlainToolOutput =
