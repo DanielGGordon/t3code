@@ -36,6 +36,77 @@ already made, and so anyone reading the fork understands how it diverges.
 
 ---
 
+## 2026-12-30 — True merge of upstream through `faf6f8866` (2026-12-30)
+
+394 upstream commits since `09a265b66`, run on Dan's request a day after the last sync (the
+scheduler now uses a single 08:00 UTC trigger; see the skill). 19 files conflicted (none
+mobile, no modify/delete); the coordinator resolved them without subagents. The commits split
+into 335 `fix`, 31 `perf` and 16 `feat`, and the feats are all mobile except one. Web-facing
+highlights:
+
+- **Labs cleanup** (`af9d744d9`): settings that graduated left Labs (boring sidebar → General,
+  fast worktree checkout → Worktrees), and the riskier toggles (for now "fold background
+  updates") moved to a hidden **Slop** section that typing `i love slop` into Settings search
+  unlocks. It stays visible while one of its toggles is on.
+- **Performance:** the composer model picker opens on press without re-rendering the editor;
+  streaming markdown reuses finished nodes; the composer skips full-document scans while typing;
+  pending file comments refresh without re-splitting the file; repeat Find in Thread searches
+  are faster; sends no longer look up the owner of every subagent provider thread (new
+  migration below); idle threads open with one history scan fewer; Antigravity threads share one
+  process; turns starting together share one agent-server check.
+
+### Migration numbering (offset +4 continues)
+
+Upstream's 191 `SubagentThreadIndex` runs at fork id **195**; `BUILD_MIGRATION_HEAD` is 195. No
+new long, prefetch or deadline-breaking ids. The ledger tests follow (`034_035` contiguous
+36..195, the reconcile fixtures through 195). Rehearsed on a full copy of prod's 15.6 GB
+`statev2.sqlite`: ledger 194 → 195, a second run did nothing, `quick_check` ok.
+
+### Resolutions worth knowing
+
+- **Queue hold on create:** upstream added `promotedRun?.queueHeld !== false` (Send now released
+  this message) to the inherited-hold clause. The fork keeps that clause in its own branch so it
+  carries the held queue's disk-space reason; the new condition went into that branch.
+- **Queue resume:** upstream's `worktreeSetupBlocksQueue(projection)` replaces the reload of
+  failed/interrupted runs; the fork's `ensureQueueProviderAvailable(..., undefined, nextRun)`
+  arguments stay.
+- **Model picker:** upstream's docked `focusSearchOnOpen` and press-to-open ref plus the fork's
+  touch layout: touch or coarse pointers still focus the popup. Upstream moved the picker's open
+  state into a store; the fork's touch "Model" row in the folded composer menu now calls
+  `modelPickerOpen.setState(true)` (`ComposerControlsBar.tsx`, caught by typecheck).
+- **Composer placeholder:** upstream's `keepsOfferSpace` invisibility on top of the fork's shared
+  `COMPOSER_PLACEHOLDER_CLASS`.
+- **Thinking rows:** the fork's "Thinking · about N tokens" label stays, using upstream's new
+  `collapseWorkEntryWhitespace`.
+- **Scrollable output:** upstream's `aria-keyshortcuts="Space Shift+Space"` added inside the
+  fork's `TouchCollapsibleBlock` wrappers (`TimelineWorkEntryRow`, `V2ItemInspector`).
+- **File preview:** the fork keeps its own worker pool (`WorkerPoolContext`) rather than
+  upstream's `DiffWorkerPoolProvider` wrapper; upstream's fix that drops the theme from the
+  editable surface's key (comments survive an appearance switch) is applied to the fork's
+  `viewerTheme` prop.
+- **Keybindings:** the fork's per-project new-thread slots, tile wall and "my shortcuts" plus
+  upstream's new browser preview commands.
+- **Notifications:** the fork's cache keep-alive nudge exclusion plus upstream's
+  `inSidebarScope` rename.
+- **AGENTS.md:** upstream condensed its generic half (Protect the running app, Working locally,
+  Hit every surface, …); taken as-is below the fork notes, except the Pull requests line, which
+  states the fork's "every change goes through a PR you merge yourself" rule.
+- **Agent context budget:** re-measured 6938 / 8729 / 66206 (the fork's tools still add 738
+  bytes).
+- **Translations:** no conflicts; `i18n:check` passes with no regeneration needed.
+
+### Known baseline failures
+
+- **Server (19):** unchanged from the 2026-12-29 entry (ProjectionStore 9, Orchestrator
+  control-reads 1, ServerBrowser 6, ServerBrowserPage 1, Antigravity 2; Node 24 lacks
+  `StatementSync.stat` / `Uint8Array.fromBase64`).
+- **Shared:** all pass this time (the gt-i18n failures are gone).
+- **Typecheck:** clean in all six packages (the `markdownLinks.ts` error is gone).
+- **Web browser:** `FilePreviewPanel` "types where the user clicked in a file shown in another
+  window" failed once in a parallel run under load and passed on rerun (37/37 alone).
+
+---
+
 ## 2026-12-29 — True merge of upstream through `09a265b66` (2026-12-29)
 
 780 upstream commits since `0fbfdfe2c`, done by the `upstream-sync` skill on a scheduled run. Only
