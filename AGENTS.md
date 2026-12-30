@@ -164,8 +164,8 @@ token. Contract and setup: [`docs/user/notifications-api.md`](docs/user/notifica
 ## Upstream sync PRs: NEVER squash-merge
 
 Run syncs with the `upstream-sync` skill (`.agents/skills/upstream-sync/`): merge, resolve,
-verify, screenshot, PR, merge commit, `/redeploy`. Two scheduled tasks run it every third day at
-2am Central.
+verify, screenshot, PR, merge commit, `/redeploy`. One scheduled task runs it every third day at
+08:00 UTC (2am Central in winter, 3am in summer).
 
 Sync PRs (`merge: upstream through <sha>`) must land as a **merge commit** or a
 fast-forward push (`git push origin HEAD:refs/heads/main`). Never squash-merge,
