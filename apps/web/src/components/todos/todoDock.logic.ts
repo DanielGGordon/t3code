@@ -4,12 +4,12 @@ import * as Schema from "effect/Schema";
 /** The dock never shows more than this many to-dos. */
 export const TODO_DOCK_LIMIT = 5;
 
-export const TODO_DOCK_VIEWS = ["new", "urgent", "due", "quick"] as const;
+const TODO_DOCK_VIEWS = ["new", "urgent", "due", "quick"] as const;
 export const TodoDockView = Schema.Literals(TODO_DOCK_VIEWS);
 export type TodoDockView = typeof TodoDockView.Type;
 
 /** "Quick" is what fits while an agent works. */
-export const QUICK_TODO_MAX_MINUTES = 5;
+const QUICK_TODO_MAX_MINUTES = 5;
 
 const newestFirst = (left: AlfredTodo, right: AlfredTodo) =>
   right.createdAt.localeCompare(left.createdAt) || right.id - left.id;
@@ -68,7 +68,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
 /** How long a hide lasts, by how many unearned hides came before it that day. */
-export const HIDE_LEASH_MS = [2 * HOUR_MS, HOUR_MS, 30 * MINUTE_MS] as const;
+const HIDE_LEASH_MS = [2 * HOUR_MS, HOUR_MS, 30 * MINUTE_MS] as const;
 /** The dock does not reopen while keys are being pressed, nor for this long after the last one. */
 export const RETURN_QUIET_MS = 10_000;
 const HISTORY_DAYS = 30;
@@ -100,7 +100,7 @@ export const INITIAL_TODO_DOCK_STATE: TodoDockState = {
   configured: null,
 };
 
-export function dayKey(nowMs: number): string {
+function dayKey(nowMs: number): string {
   const date = new Date(nowMs);
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;

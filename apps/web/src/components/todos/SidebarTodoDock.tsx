@@ -65,7 +65,7 @@ function spanText(gt: GT, { unit, count }: TodoSpan): string {
 }
 
 /** Whether this browser draws the dock: desktop layout, switched on, and an Alfred to read. */
-export function useTodoDockAvailable(): boolean {
+function useTodoDockAvailable(): boolean {
   const enabled = useClientSettings((settings) => settings.alfredTodosEnabled);
   const touchLayout = useTouchLayout();
   const { isMobile } = useSidebarMobile();
@@ -124,7 +124,7 @@ function TodoMeta({ todo, nowMs }: { readonly todo: AlfredTodo; readonly nowMs: 
   const parts = [
     todo.estMinutes === null ? null : gt`${{ minutes: todo.estMinutes }} min`,
     todo.category,
-    todo.party,
+    todo.party === todo.category ? null : todo.party,
   ].filter((part) => part !== null);
   return (
     <span className="min-w-0 truncate" dir="auto">
@@ -443,6 +443,9 @@ function ViewTabs(props: {
     >
       {VIEW_ORDER.map((candidate) => {
         const selected = candidate === props.view;
+        const count = countTodos(props.todos, candidate);
+        // Due and Quick need dates and estimates, which many lists do not have.
+        if (count === 0 && !selected && candidate !== "new" && candidate !== "urgent") return null;
         return (
           <button
             aria-selected={selected}
@@ -461,9 +464,7 @@ function ViewTabs(props: {
             type="button"
           >
             <span className="truncate">{labels[candidate]}</span>
-            <span className="text-3xs font-normal tabular-nums text-muted-foreground">
-              {countTodos(props.todos, candidate)}
-            </span>
+            <span className="text-3xs font-normal tabular-nums text-muted-foreground">{count}</span>
           </button>
         );
       })}

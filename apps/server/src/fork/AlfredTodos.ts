@@ -104,7 +104,10 @@ const make = Effect.gen(function* () {
   );
   if (Option.isNone(config)) {
     const notConfigured = Effect.succeed({ configured: false, boardUrl: null, todos: [] });
-    return AlfredTodos.of({ list: notConfigured, act: () => notConfigured });
+    return AlfredTodos.of({
+      list: notConfigured,
+      act: Effect.fn("AlfredTodos.act")(() => notConfigured),
+    });
   }
   const root = config.value.url.replace(/\/+$/, "");
 
