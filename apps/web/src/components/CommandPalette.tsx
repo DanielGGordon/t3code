@@ -71,7 +71,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
-  ListTodoIcon,
+  NotebookTabsIcon,
   GiftIcon,
   KeyboardIcon,
   CheckIcon,
@@ -2189,7 +2189,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:todos",
       searchTerms: ["todo", "to-do", "todos", "tasks", "alfred", "hide", "show", "list"],
       title: gt`Show or hide to-dos`,
-      icon: <ListTodoIcon className={ITEM_ICON_CLASS} />,
+      icon: <NotebookTabsIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "todos.toggle",
       run: async () => {
         toggleTodoDock();

@@ -5,11 +5,12 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { part, plural, T, useGT, Var } from "gt-react";
 import {
   AlarmClockIcon,
+  ArrowUpRightIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   CircleCheckIcon,
   CircleIcon,
-  ListTodoIcon,
+  NotebookTabsIcon,
   PlusIcon,
   RotateCwIcon,
   Undo2Icon,
@@ -161,51 +162,53 @@ function TodoRow(props: {
   const age = spanText(gt, spanOf(nowMs - Date.parse(todo.createdAt)));
   const snooze = snoozeTargets(nowMs);
   const titleClassName = cn(
-    "line-clamp-1 text-sm leading-5 [@media(min-height:1100px)]:line-clamp-2",
-    settled ? "text-sidebar-muted-foreground line-through" : "text-sidebar-foreground",
+    "line-clamp-3 text-sm leading-4.5 wrap-anywhere [@media(min-height:1100px)]:line-clamp-5",
+    settled ? "text-muted-foreground line-through" : "text-accent-foreground",
   );
   return (
     <li
-      className="group/todo flex gap-2 rounded-md px-2.5 py-1 hover:bg-sidebar-row-hover [@media(min-height:1100px)]:py-1.5"
+      className="group/todo flex hover:bg-foreground/4"
       data-todo-row={todo.id}
       data-todo-held={held ?? undefined}
     >
-      {settled ? (
-        <span className="flex size-5 shrink-0 items-center justify-center">
-          {held === "done" ? (
-            <CircleCheckIcon aria-hidden className="size-4 text-success" />
-          ) : (
-            <AlarmClockIcon aria-hidden className="size-3.5 text-sidebar-muted-foreground" />
-          )}
-        </span>
-      ) : (
-        <SharedTooltipTrigger
-          label={gt`Complete`}
-          side="right"
-          render={
-            <Button
-              aria-label={gt`Complete: ${{ title: todo.title }}`}
-              className="group/check"
-              onClick={props.onComplete}
-              size="icon-micro"
-              variant="ghost"
-            />
-          }
-        >
-          <CircleIcon
-            className={cn(
-              "size-4 group-hover/check:hidden",
-              todo.priority === "urgent"
-                ? "text-destructive"
-                : todo.priority === "high"
-                  ? "text-warning"
-                  : "text-sidebar-muted-foreground/70",
+      <div className="flex w-9 shrink-0 justify-center border-r border-warning/30 pt-1">
+        {settled ? (
+          <span className="flex size-5 shrink-0 items-center justify-center">
+            {held === "done" ? (
+              <CircleCheckIcon aria-hidden className="size-4 text-success" />
+            ) : (
+              <AlarmClockIcon aria-hidden className="size-3.5 text-muted-foreground" />
             )}
-          />
-          <CircleCheckIcon className="hidden size-4 text-success group-hover/check:block" />
-        </SharedTooltipTrigger>
-      )}
-      <div className="min-w-0 flex-1">
+          </span>
+        ) : (
+          <SharedTooltipTrigger
+            label={gt`Complete`}
+            side="right"
+            render={
+              <Button
+                aria-label={gt`Complete: ${{ title: todo.title }}`}
+                className="group/check"
+                onClick={props.onComplete}
+                size="icon-micro"
+                variant="ghost"
+              />
+            }
+          >
+            <CircleIcon
+              className={cn(
+                "size-4 group-hover/check:hidden",
+                todo.priority === "urgent"
+                  ? "text-destructive"
+                  : todo.priority === "high"
+                    ? "text-warning"
+                    : "text-muted-foreground/70",
+              )}
+            />
+            <CircleCheckIcon className="hidden size-4 text-success group-hover/check:block" />
+          </SharedTooltipTrigger>
+        )}
+      </div>
+      <div className="min-w-0 flex-1 px-2.5 py-1.5">
         {props.boardUrl === null || settled ? (
           <p className={titleClassName} dir="auto">
             {todo.title}
@@ -230,7 +233,7 @@ function TodoRow(props: {
             {todo.title}
           </SharedTooltipTrigger>
         )}
-        <div className="mt-0.5 flex h-4 items-center gap-2 text-2xs leading-4 text-sidebar-muted-foreground">
+        <div className="mt-0.5 flex h-4 items-center gap-2 text-2xs leading-4 text-muted-foreground">
           {settled ? (
             <>
               <span>
@@ -299,7 +302,7 @@ function TodoRow(props: {
 }
 
 function ListNote({ children }: { readonly children: React.ReactNode }) {
-  return <p className="px-2.5 py-3 text-xs leading-5 text-sidebar-muted-foreground">{children}</p>;
+  return <p className="px-2.5 py-3 text-xs leading-5 text-muted-foreground">{children}</p>;
 }
 
 function LoadingRows() {
@@ -307,8 +310,8 @@ function LoadingRows() {
     <div aria-hidden className="flex flex-col gap-3.5 px-2.5 py-2.5">
       {["w-4/5", "w-3/5", "w-2/3"].map((width) => (
         <div key={width} className="flex items-center gap-2">
-          <span className="size-4 shrink-0 rounded-full bg-sidebar-muted-foreground/15" />
-          <span className={cn("h-2.5 rounded-sm bg-sidebar-muted-foreground/15", width)} />
+          <span className="size-4 shrink-0 rounded-full bg-muted-foreground/15" />
+          <span className={cn("h-2.5 rounded-sm bg-muted-foreground/15", width)} />
         </div>
       ))}
     </div>
@@ -357,7 +360,7 @@ function QuickAdd(props: { readonly onDone: () => void; readonly onAdded: () => 
   };
   return (
     <form
-      className="px-0.5 pb-1.5"
+      className="shrink-0 border-b border-foreground/10 p-1.5"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -394,11 +397,11 @@ function ReturnedNote(props: {
   const nextHide = spanText(gt, spanOf(nextHideLeashMs(props.state, props.nowMs)));
   return (
     <div
-      className="mx-0.5 mb-1 flex items-start gap-1 rounded-md bg-sidebar-row-selected py-1.5 pr-1 pl-2 text-2xs leading-4 text-sidebar-muted-foreground"
+      className="flex shrink-0 items-start gap-1 border-b border-foreground/10 bg-warning/10 py-1.5 pr-1.5 pl-3 text-2xs leading-4 text-muted-foreground"
       data-todo-returned=""
     >
       <p className="min-w-0 flex-1">
-        <span className="font-medium text-sidebar-foreground">
+        <span className="font-medium text-foreground">
           <T>
             Back after <Var>{hiddenFor}</Var> hidden.
           </T>
@@ -433,17 +436,21 @@ function ViewTabs(props: {
     quick: gt({ context: "tab: to-dos that take five minutes or less" })`Quick`,
   };
   return (
-    <div aria-label={gt`Which to-dos to show`} className="flex gap-0.5 px-0.5" role="tablist">
+    <div
+      aria-label={gt`Which to-dos to show`}
+      className="flex shrink-0 border-b border-foreground/15 px-1"
+      role="tablist"
+    >
       {VIEW_ORDER.map((candidate) => {
         const selected = candidate === props.view;
         return (
           <button
             aria-selected={selected}
             className={cn(
-              "flex h-6 min-w-0 flex-1 cursor-pointer items-baseline justify-center gap-1 rounded-md px-1 text-xs leading-6 outline-ring focus-visible:outline-2",
+              "flex h-7 min-w-0 flex-auto cursor-pointer items-baseline justify-center gap-1 border-b-2 px-1 text-xs leading-7 outline-ring -outline-offset-2 focus-visible:outline-2",
               selected
-                ? "bg-sidebar-row-selected font-medium text-sidebar-foreground"
-                : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                ? "border-warning-foreground font-medium text-accent-foreground"
+                : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
             data-todo-view={candidate}
             key={candidate}
@@ -454,7 +461,7 @@ function ViewTabs(props: {
             type="button"
           >
             <span className="truncate">{labels[candidate]}</span>
-            <span className="text-3xs font-normal tabular-nums text-sidebar-muted-foreground">
+            <span className="text-3xs font-normal tabular-nums text-muted-foreground">
               {countTodos(props.todos, candidate)}
             </span>
           </button>
@@ -493,6 +500,7 @@ function TodoDock(props: {
   );
 
   const todos = data?.todos ?? [];
+  const boardUrl = data?.boardUrl ?? null;
   const rows = pickTodoRows(
     todos,
     state.view,
@@ -577,81 +585,14 @@ function TodoDock(props: {
   return (
     <section
       aria-label={gt`To-dos`}
-      className="shrink-0 border-t border-sidebar-border px-2 pt-1.5"
+      className="mx-2 mt-2 flex shrink-0 flex-col overflow-hidden rounded-xl border border-foreground/15 bg-background text-foreground shadow-sm"
       data-todo-dock={open ? "open" : "hidden"}
     >
-      <div
-        className={cn(
-          "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
-          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
-        )}
-      >
-        <div aria-hidden={!open} className="min-h-0 overflow-hidden" inert={!open}>
-          {state.returned !== null ? (
-            <ReturnedNote nowMs={nowMs} returned={state.returned} state={state} />
-          ) : null}
-          {data === null ? (
-            down ? (
-              <ListNote>
-                <T>Alfred is not answering.</T>{" "}
-                <InlineButton onClick={refresh}>
-                  <RotateCwIcon aria-hidden className="size-3" />
-                  <T>Try again</T>
-                </InlineButton>
-              </ListNote>
-            ) : (
-              <LoadingRows />
-            )
-          ) : rows.length === 0 ? (
-            <EmptyNote anyOpen={todos.length > 0} view={state.view} />
-          ) : (
-            <ul className="flex flex-col">
-              {rows.map(({ todo }) => {
-                const rowState = heldState(todo.id);
-                return (
-                  <TodoRow
-                    boardUrl={data.boardUrl}
-                    held={rowState}
-                    key={todo.id}
-                    nowMs={nowMs}
-                    onComplete={() => complete(todo)}
-                    onSnooze={(until) => snooze(todo, until)}
-                    onUndo={() => undo(todo, rowState ?? "done")}
-                    todo={todo}
-                  />
-                );
-              })}
-            </ul>
-          )}
-          {data !== null && down ? (
-            <p className="px-2.5 pb-1 text-2xs leading-4 text-warning">
-              <T>Alfred is not answering. This is the last list it sent.</T>
-            </p>
-          ) : null}
-          <div className="pt-1 pb-1.5">
-            {adding ? (
-              <QuickAdd
-                onAdded={() => {
-                  setAdding(false);
-                  updateTodoDockState((current) => ({ ...current, view: "new", returned: null }));
-                }}
-                onDone={() => setAdding(false)}
-              />
-            ) : null}
-            {todos.length > 0 || held.length > 0 ? (
-              <ViewTabs todos={openTodos} view={state.view} />
-            ) : null}
-          </div>
-        </div>
-      </div>
-      <div className="relative">
+      <div className="relative shrink-0 bg-warning/10 p-1">
         {state.hidden !== null ? (
-          <span
-            aria-hidden
-            className="absolute inset-x-2.5 -top-px h-0.5 overflow-hidden rounded-full bg-sidebar-border"
-          >
+          <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-warning/15">
             <span
-              className="block h-full origin-left bg-sidebar-muted-foreground"
+              className="block h-full origin-left bg-warning"
               data-todo-fuse=""
               style={{ transform: `scaleX(${hideProgress(state.hidden, nowMs)})` }}
             />
@@ -685,13 +626,12 @@ function TodoDock(props: {
             />
           }
         >
-          <ListTodoIcon />
-          <span className="shrink-0 text-sidebar-foreground">
+          <span className="flex shrink-0 text-warning-foreground">
+            <NotebookTabsIcon className="size-4" />
+          </span>
+          <span className="shrink-0 text-sm font-semibold text-accent-foreground">
             <T context="heading of the user's to-do list">To-dos</T>
           </span>
-          {data === null ? null : (
-            <span className="shrink-0 font-normal tabular-nums">{openTodos.length}</span>
-          )}
           {down ? <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" /> : null}
           {state.hidden !== null && urgentCount > 0 ? (
             <span
@@ -705,7 +645,7 @@ function TodoDock(props: {
           <span
             className={cn(
               "ml-auto min-w-0 truncate text-2xs font-normal",
-              open && data !== null && "mr-6",
+              open && data !== null && (boardUrl === null ? "mr-6" : "mr-12"),
             )}
           >
             {state.hidden !== null ? (
@@ -713,18 +653,37 @@ function TodoDock(props: {
                 back in <Var>{backIn}</Var>
               </T>
             ) : hides > 0 ? (
-              gt`${plural({ count: hides }, { one: "1 hide today", other: part`${{ count: hides }} hides today` })}`
+              gt`Hidden ${{ count: hides }}×`
             ) : null}
           </span>
           {open ? <ChevronDownIcon /> : <ChevronUpIcon />}
         </SharedTooltipTrigger>
+        {open && boardUrl !== null ? (
+          <SharedTooltipTrigger
+            label={gt`Open Alfred`}
+            render={
+              <Button
+                aria-label={gt`Open Alfred`}
+                className="absolute top-1/2 right-8 -translate-y-1/2"
+                render={<a href={boardUrl} rel="noreferrer" target="_blank" />}
+                size="icon-xs"
+                variant="ghost"
+              />
+            }
+          >
+            <ArrowUpRightIcon />
+          </SharedTooltipTrigger>
+        ) : null}
         {open && data !== null ? (
           <SharedTooltipTrigger
             label={gt`Add a to-do`}
             render={
               <Button
                 aria-label={gt`Add a to-do`}
-                className="absolute top-1/2 right-7 -translate-y-1/2"
+                className={cn(
+                  "absolute top-1/2 -translate-y-1/2",
+                  boardUrl === null ? "right-8" : "right-14",
+                )}
                 onClick={() => setAdding(true)}
                 size="icon-xs"
                 variant="ghost"
@@ -734,6 +693,75 @@ function TodoDock(props: {
             <PlusIcon />
           </SharedTooltipTrigger>
         ) : null}
+      </div>
+      <div
+        className={cn(
+          "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+        )}
+      >
+        <div
+          aria-hidden={!open}
+          className="flex max-h-[45dvh] min-h-0 flex-col overflow-hidden"
+          inert={!open}
+        >
+          {state.returned !== null ? (
+            <ReturnedNote nowMs={nowMs} returned={state.returned} state={state} />
+          ) : null}
+          {todos.length > 0 || held.length > 0 ? (
+            <ViewTabs todos={openTodos} view={state.view} />
+          ) : null}
+          {adding ? (
+            <QuickAdd
+              onAdded={() => {
+                setAdding(false);
+                updateTodoDockState((current) => ({ ...current, view: "new", returned: null }));
+              }}
+              onDone={() => setAdding(false)}
+            />
+          ) : null}
+          {data === null ? (
+            down ? (
+              <ListNote>
+                <T>Alfred is not answering.</T>{" "}
+                <InlineButton onClick={refresh}>
+                  <RotateCwIcon aria-hidden className="size-3" />
+                  <T>Try again</T>
+                </InlineButton>
+              </ListNote>
+            ) : (
+              <LoadingRows />
+            )
+          ) : rows.length === 0 ? (
+            <EmptyNote anyOpen={todos.length > 0} view={state.view} />
+          ) : (
+            <ul
+              className="min-h-0 divide-y divide-foreground/10 overflow-y-auto overscroll-contain"
+              key={state.view}
+            >
+              {rows.map(({ todo }) => {
+                const rowState = heldState(todo.id);
+                return (
+                  <TodoRow
+                    boardUrl={data.boardUrl}
+                    held={rowState}
+                    key={todo.id}
+                    nowMs={nowMs}
+                    onComplete={() => complete(todo)}
+                    onSnooze={(until) => snooze(todo, until)}
+                    onUndo={() => undo(todo, rowState ?? "done")}
+                    todo={todo}
+                  />
+                );
+              })}
+            </ul>
+          )}
+          {data !== null && down ? (
+            <p className="shrink-0 border-t border-foreground/10 px-3 py-1.5 text-2xs leading-4 text-warning">
+              <T>Alfred is not answering. This is the last list it sent.</T>
+            </p>
+          ) : null}
+        </div>
       </div>
     </section>
   );
@@ -764,10 +792,7 @@ function ConfiguredTodoDock() {
   return <TodoDock data={data} down={down} state={state} />;
 }
 
-/**
- * Fork: Alfred's to-do list at the bottom of the desktop sidebar, five at a time. Its bar stays
- * where it is whether the list is open or hidden, so one spot hides it and brings it back.
- */
+/** Fork: Alfred's to-do list in a card at the bottom of the desktop sidebar, five at a time. */
 export function SidebarTodoDock() {
   return useTodoDockAvailable() ? <ConfiguredTodoDock /> : null;
 }
