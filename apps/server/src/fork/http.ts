@@ -3,6 +3,7 @@
  * A second process writing v2 events would bypass live publication and race the server's writers, so
  * the server does the work here. Auth: an operate-scoped session.
  */
+import { ALFRED_TODOS_ROUTE_PATH, AlfredTodoAction } from "@t3tools/contracts/alfredTodos";
 import { ASKS_ROUTE_PATH } from "@t3tools/contracts/asks";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -21,6 +22,7 @@ import { authenticateRawRouteWithScope } from "../http.ts";
 import * as ClaudeResumeBindings from "../import/ClaudeResumeBindings.ts";
 import * as ClaudeTranscriptSync from "../import/ClaudeTranscriptSync.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as AlfredTodos from "./AlfredTodos.ts";
 import * as Asks from "./Asks.ts";
 import * as Freeze from "./freeze.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
@@ -137,6 +139,7 @@ const decodeNoticeRequest = Schema.decodeUnknownOption(NoticeRequest);
 const decodeNudgeRequest = Schema.decodeUnknownOption(NudgeRequest);
 const decodeFreezeRequest = Schema.decodeUnknownOption(FreezeRequest);
 const decodeThawRequest = Schema.decodeUnknownOption(ThawRequest);
+const decodeAlfredTodoAction = Schema.decodeUnknownOption(AlfredTodoAction);
 
 /** The JSON body, or `undefined` when it is missing or not JSON. */
 const readJsonBody = Effect.gen(function* () {
@@ -400,7 +403,49 @@ const asksRoute = HttpRouter.add(
   ),
 );
 
+/** `GET /api/fork/alfred/todos`: `AlfredTodosResult`. */
+const alfredTodosRoute = HttpRouter.add(
+  "GET",
+  ALFRED_TODOS_ROUTE_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const alfred = yield* AlfredTodos.AlfredTodos;
+    return HttpServerResponse.jsonUnsafe(yield* alfred.list);
+  }).pipe(
+    Effect.catchTags({
+      AlfredTodosError: (error) => Effect.succeed(failure(502, error.message)),
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
+
+/** `POST /api/fork/alfred/todos`: body `AlfredTodoAction`, answers the list as it is afterwards. */
+const alfredTodoActionRoute = HttpRouter.add(
+  "POST",
+  ALFRED_TODOS_ROUTE_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    const body = decodeAlfredTodoAction(yield* readJsonBody);
+    if (body._tag === "None") {
+      return failure(400, "Invalid to-do action.");
+    }
+    const alfred = yield* AlfredTodos.AlfredTodos;
+    return HttpServerResponse.jsonUnsafe(yield* alfred.act(body.value));
+  }).pipe(
+    Effect.catchTags({
+      AlfredTodosError: (error) => Effect.succeed(failure(502, error.message)),
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
+
 export const forkRouteLayer = Layer.mergeAll(
+  alfredTodosRoute,
+  alfredTodoActionRoute,
   asksRoute,
   claudeImportRoute,
   sessionResetRoute,

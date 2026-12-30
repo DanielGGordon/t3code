@@ -12,6 +12,7 @@
     "./agentSessions": "./src/agentSessions.ts",
     "./agentTools": "./src/agentTools.ts",
     "./applicationEvent": "./src/applicationEvent.ts",
+    "./alfredTodos": "./src/alfredTodos.ts",
     "./asks": "./src/asks.ts",
     "./assets": "./src/assets.ts",
     "./assistantCitations": "./src/assistantCitations.ts",
