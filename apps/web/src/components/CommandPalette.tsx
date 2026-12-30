@@ -75,6 +75,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  NotebookTabsIcon,
   GiftIcon,
   KeyboardIcon,
   CheckIcon,
@@ -134,6 +135,8 @@ import {
 } from "../lib/workspaceFocus";
 import { composerPromptLink, copyPromptLink } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import { useTodoDockReachable } from "./todos/SidebarTodoDock";
+import { toggleTodoDock } from "./todos/todoDockStore";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -579,6 +582,7 @@ function OpenCommandPaletteDialog(props: {
       )
     : undefined;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
+  const todoDockReachable = useTodoDockReachable();
   const serverConfigs = useServerConfigs();
   const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -2178,6 +2182,20 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/usage" });
     },
   });
+
+  if (todoDockReachable) {
+    actionItems.push({
+      kind: "action",
+      value: "action:todos",
+      searchTerms: ["todo", "to-do", "todos", "tasks", "alfred", "hide", "show", "list"],
+      title: gt`Show or hide to-dos`,
+      icon: <NotebookTabsIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "todos.toggle",
+      run: async () => {
+        toggleTodoDock();
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",
