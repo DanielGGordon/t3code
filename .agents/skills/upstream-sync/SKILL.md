@@ -10,14 +10,14 @@ verify, screenshot, PR, merge, redeploy. Only the **web client and server** matt
 (`apps/mobile`, `apps/mobile-nitro`) and the Windows desktop app come in as-is and are never
 tested or fixed (standing policy in `UPSTREAM_DIVERGENCE.md`).
 
-A scheduled run happens unattended at 2am Central. Nobody is there to answer questions, so make
+A scheduled run happens unattended at 2am Central (3am in summer). Nobody is there to answer questions, so make
 the reasonable call (keep the fork's behaviour when in doubt), write it in the PR, and keep
 going. Stop without merging only for the hard stops listed at the end.
 
 ## 0. Gate (scheduled runs only)
 
-Two T3 scheduled tasks named "Upstream sync (2am Central)" fire daily at 07:00 and 08:00 UTC.
-The gate script decides whether this one is the 2am-Central, every-third-day run:
+One T3 scheduled task, "Upstream sync (08:00 UTC)", fires daily at 08:00 UTC (the server's
+zone): 2am Central in winter, 3am in summer. The gate script decides whether today is a sync day:
 
 ```bash
 bash "$(git rev-parse --show-toplevel)/.agents/skills/upstream-sync/gate.sh"          # scheduled

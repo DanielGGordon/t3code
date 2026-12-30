@@ -2,10 +2,11 @@
 # Decides whether a scheduled upstream-sync run should go ahead. Prints one line:
 #   RUN <reason>    -> do the sync
 #   SKIP <reason>   -> end the turn with that one line
-# Two scheduled tasks fire daily at 07:00 and 08:00 UTC; exactly one of them is 02:00 in
-# America/Chicago whichever side of daylight saving we are on. A run goes ahead only at
-# 02:xx Central, every third day counted from ANCHOR, when upstream has new commits and
-# no other sync PR is open. `--force` skips the time checks (a manual run).
+# One scheduled task fires daily at 08:00 UTC: 02:00 in America/Chicago in winter, 03:00 in
+# summer (the scheduler has no zone of its own). A run goes ahead only at 02:xx-03:xx Central,
+# so a late catch-up after downtime does not start a sync mid-morning, every third day counted
+# from ANCHOR, when upstream has new commits and no other sync PR is open. `--force` skips the
+# time checks (a manual run).
 set -euo pipefail
 
 ANCHOR=2026-12-17
@@ -16,8 +17,8 @@ force=0
 
 if [ "$force" -eq 0 ]; then
   hour=$(TZ=$TZ_NAME date +%H)
-  if [ "$hour" != "02" ]; then
-    echo "SKIP not 2am Central (it is ${hour}:xx in $TZ_NAME); the other daily trigger covers this day"
+  if [ "$hour" != "02" ] && [ "$hour" != "03" ]; then
+    echo "SKIP outside the 2-4am Central window (it is ${hour}:xx in $TZ_NAME)"
     exit 0
   fi
   today=$(TZ=$TZ_NAME date +%F)
