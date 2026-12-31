@@ -75,6 +75,7 @@ import {
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  CarFrontIcon,
   NotebookTabsIcon,
   GiftIcon,
   KeyboardIcon,
@@ -135,6 +136,8 @@ import {
 } from "../lib/workspaceFocus";
 import { composerPromptLink, copyPromptLink } from "./promptLinks/copyPromptLink";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import { pressOf, pressQuickAction } from "../state/quickActions";
+import { useQuickActions } from "./quickActions/QuickActionShelf";
 import { useTodoDockReachable } from "./todos/SidebarTodoDock";
 import { toggleTodoDock } from "./todos/todoDockStore";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -583,6 +586,7 @@ function OpenCommandPaletteDialog(props: {
     : undefined;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const todoDockReachable = useTodoDockReachable();
+  const quickActions = useQuickActions();
   const serverConfigs = useServerConfigs();
   const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -2193,6 +2197,31 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: "todos.toggle",
       run: async () => {
         toggleTodoDock();
+      },
+    });
+  }
+
+  for (const action of quickActions) {
+    const isCar = action.id === "car.heat";
+    actionItems.push({
+      kind: "action",
+      value: `action:${action.id}`,
+      searchTerms: isCar
+        ? ["car", "warm", "heat", "tesla", "climate"]
+        : ["car", "accessory", "power", "outlet", "usb", "tesla"],
+      title: isCar
+        ? gt`Warm up car`
+        : action.on === true
+          ? gt`Turn accessory power off`
+          : gt`Turn accessory power on`,
+      icon: isCar ? (
+        <CarFrontIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <PlugIcon className={ITEM_ICON_CLASS} />
+      ),
+      ...(isCar ? { shortcutCommand: "car.heat" as const } : {}),
+      run: async () => {
+        void pressQuickAction(pressOf(action));
       },
     });
   }

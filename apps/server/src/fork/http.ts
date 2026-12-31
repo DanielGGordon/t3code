@@ -7,6 +7,7 @@ import { ALFRED_TODOS_ROUTE_PATH, AlfredTodoAction } from "@t3tools/contracts/al
 import { ASKS_ROUTE_PATH } from "@t3tools/contracts/asks";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { QUICK_ACTIONS_ROUTE_PATH, QuickActionRequest } from "@t3tools/contracts/quickActions";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -25,6 +26,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as AlfredTodos from "./AlfredTodos.ts";
 import * as Asks from "./Asks.ts";
 import * as Freeze from "./freeze.ts";
+import * as QuickActions from "./QuickActions.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
 
 export const FORK_CLAUDE_IMPORT_ROUTE_PATH = "/api/fork/import/claude-sync";
@@ -140,6 +142,7 @@ const decodeNudgeRequest = Schema.decodeUnknownOption(NudgeRequest);
 const decodeFreezeRequest = Schema.decodeUnknownOption(FreezeRequest);
 const decodeThawRequest = Schema.decodeUnknownOption(ThawRequest);
 const decodeAlfredTodoAction = Schema.decodeUnknownOption(AlfredTodoAction);
+const decodeQuickActionRequest = Schema.decodeUnknownOption(QuickActionRequest);
 
 /** The JSON body, or `undefined` when it is missing or not JSON. */
 const readJsonBody = Effect.gen(function* () {
@@ -443,9 +446,49 @@ const alfredTodoActionRoute = HttpRouter.add(
   ),
 );
 
+/** `GET /api/fork/quick-actions`: `QuickActionsResult`. */
+const quickActionsRoute = HttpRouter.add(
+  "GET",
+  QUICK_ACTIONS_ROUTE_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const quickActions = yield* QuickActions.QuickActions;
+    return HttpServerResponse.jsonUnsafe(yield* quickActions.list);
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
+
+/** `POST /api/fork/quick-actions`: body `QuickActionRequest`, answers `QuickActionReply`. */
+const quickActionPressRoute = HttpRouter.add(
+  "POST",
+  QUICK_ACTIONS_ROUTE_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    const body = decodeQuickActionRequest(yield* readJsonBody);
+    if (body._tag === "None") {
+      return failure(400, "Invalid quick action.");
+    }
+    const quickActions = yield* QuickActions.QuickActions;
+    return HttpServerResponse.jsonUnsafe(yield* quickActions.press(body.value));
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
+
 export const forkRouteLayer = Layer.mergeAll(
   alfredTodosRoute,
   alfredTodoActionRoute,
+  quickActionsRoute,
+  quickActionPressRoute,
   asksRoute,
   claudeImportRoute,
   sessionResetRoute,

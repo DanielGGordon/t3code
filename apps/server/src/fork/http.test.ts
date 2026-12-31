@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { ALFRED_TODOS_ROUTE_PATH } from "@t3tools/contracts/alfredTodos";
 import { ASKS_ROUTE_PATH } from "@t3tools/contracts/asks";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { QUICK_ACTIONS_ROUTE_PATH } from "@t3tools/contracts/quickActions";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -19,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
 import * as AlfredTodos from "./AlfredTodos.ts";
 import * as Asks from "./Asks.ts";
+import * as QuickActions from "./QuickActions.ts";
 import {
   FORK_CLAUDE_IMPORT_ROUTE_PATH,
   FORK_FREEZE_ROUTE_PATH,
@@ -138,6 +140,14 @@ function run(request: Request, calls: Array<unknown>) {
         return noTodos;
       }),
   });
+  const quickActions = QuickActions.QuickActions.of({
+    list: Effect.succeed({ actions: [] }),
+    press: (request) =>
+      Effect.sync(() => {
+        calls.push({ quickAction: request });
+        return { ok: true, message: "Done." };
+      }),
+  });
   return Effect.acquireUseRelease(
     Effect.sync(() =>
       HttpRouter.toWebHandler(forkRouteLayer.pipe(Layer.provide(NodeServices.layer)), {
@@ -153,6 +163,7 @@ function run(request: Request, calls: Array<unknown>) {
             Context.add(ClaudeResumeBindings.ClaudeResumeBindings, bindings),
             Context.add(Asks.Asks, asks),
             Context.add(AlfredTodos.AlfredTodos, alfredTodos),
+            Context.add(QuickActions.QuickActions, quickActions),
             Context.add(ServerLifecycleEvents.ServerLifecycleEvents, lifecycleEvents),
             Context.add(ThreadManagementService.ThreadManagementService, threads),
             Context.add(ScheduledTaskService.ScheduledTaskService, scheduledTasks),
@@ -414,5 +425,22 @@ it.effect("changes a to-do only for a session that can operate", () =>
       200,
     );
     expect(calls).toEqual([{ alfredTodo: complete }]);
+  }),
+);
+
+it.effect("presses a quick action only for a session that can operate", () =>
+  Effect.gen(function* () {
+    const calls: Array<unknown> = [];
+    const heat = { id: "car.heat" };
+    expect((yield* run(post(QUICK_ACTIONS_ROUTE_PATH, heat, READ_ONLY_TOKEN), calls)).status).toBe(
+      403,
+    );
+    const unknown = post(QUICK_ACTIONS_ROUTE_PATH, { id: "car.unlock" }, OPERATE_TOKEN);
+    expect((yield* run(unknown, calls)).status).toBe(400);
+    expect(calls).toEqual([]);
+    expect((yield* run(post(QUICK_ACTIONS_ROUTE_PATH, heat, OPERATE_TOKEN), calls)).status).toBe(
+      200,
+    );
+    expect(calls).toEqual([{ quickAction: heat }]);
   }),
 );
