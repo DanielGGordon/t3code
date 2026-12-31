@@ -452,6 +452,33 @@ describe("rightPanelStore", () => {
     expect(activePanel()).toBeNull();
   });
 
+  it("starts the thread details card closed and remembers only threads where it was opened", () => {
+    const inlineOpen = (ref: typeof refA) =>
+      selectThreadPanelOpen(
+        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+        ref,
+        "inline",
+      );
+    expect(inlineOpen(refA)).toBe(false);
+    useRightPanelStore.getState().toggleThreadPanel(refA, "inline");
+    expect(inlineOpen(refA)).toBe(true);
+    expect(
+      Object.keys(useRightPanelStore.getState().threadPanelVisibilityByThreadKey),
+    ).toHaveLength(1);
+    useRightPanelStore.getState().toggleThreadPanel(refA, "inline");
+    expect(inlineOpen(refA)).toBe(false);
+    expect(useRightPanelStore.getState().threadPanelVisibilityByThreadKey).toEqual({});
+  });
+
+  it("keeps saved open details cards and drops the closed-by-default entries of older versions", () => {
+    const key = "env-1:thread-a";
+    const saved = { threadPanelVisibilityByThreadKey: { [key]: { inlineOpen: true } } };
+    expect(migratePersistedRightPanelState(saved).threadPanelVisibilityByThreadKey).toEqual({
+      [key]: { inlineOpen: true, popoverOpen: false },
+    });
+    expect(migratePersistedRightPanelState(saved, 17).threadPanelVisibilityByThreadKey).toEqual({});
+  });
+
   it("closes an open thread details popover when opening a thread tab while the panel is open", () => {
     const store = useRightPanelStore.getState();
     const popoverOpen = () =>
