@@ -657,6 +657,57 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
+    it.effect("renews a paired browser's session while it is used and has its second factor", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const day = 24 * 60 * 60 * 1000;
+        const pair = Effect.gen(function* () {
+          const { credential } = yield* serverAuth.issuePairingCredential();
+          return (yield* serverAuth.createBrowserSession(credential, requestMetadata)).sessionToken;
+        });
+        // What the web app does on load, with its session cookie.
+        const load = (token: string) =>
+          serverAuth
+            .getSessionState({
+              cookies: { [sessions.cookieName]: token },
+              headers: { host: "192.168.1.50:3773" },
+            } as never)
+            .pipe(
+              Effect.map((state) =>
+                state.authenticated ? (state.expiresAt?.epochMilliseconds ?? null) : "refused",
+              ),
+            );
+        const issuedAt = (yield* DateTime.now).epochMilliseconds;
+        const used = yield* pair;
+        const idle = yield* pair;
+        const unverified = yield* pair;
+        const { sessionId } = yield* sessions.verify(used);
+        const recoveryCodes = yield* enrollTwoFactor(sessions, sessionId);
+
+        // Within a day of its full lifetime, a load leaves the session row alone.
+        yield* TestClock.adjust("12 hours");
+        expect(yield* load(used)).toBe(issuedAt + 30 * day);
+
+        yield* TestClock.adjust("468 hours");
+        // Its second factor has lapsed, so the cookie alone cannot renew it.
+        expect(yield* load(used)).toBe(issuedAt + 30 * day);
+        yield* sessions.twoFactor.verifyCode(sessionId, recoveryCodes[0]!, false);
+        expect(yield* load(used)).toBe(issuedAt + 50 * day);
+        expect(yield* load(unverified)).toBe(issuedAt + 30 * day);
+
+        // Day 40: past the cookie token's own 30 days, so only the renewal keeps it.
+        yield* TestClock.adjust("20 days");
+        yield* sessions.twoFactor.verifyCode(sessionId, recoveryCodes[1]!, false);
+        expect(yield* load(used)).toBe(issuedAt + 70 * day);
+        expect(yield* load(idle)).toBe("refused");
+        expect(yield* load(unverified)).toBe("refused");
+
+        expect(yield* serverAuth.revokeSession(sessionId)).toBe(true);
+        expect(yield* load(used)).toBe("refused");
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
     it.effect("preserves pairing grants after rejecting scopes they do not grant", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

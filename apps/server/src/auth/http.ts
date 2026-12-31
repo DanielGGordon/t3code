@@ -48,7 +48,6 @@ import * as SessionStore from "./SessionStore.ts";
 import * as ConnectRenewal from "./ConnectRenewal.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
-import { isSecureRequest } from "./browserOrigin.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
 
@@ -376,12 +375,10 @@ export const layer = HttpApiBuilder.group(
               sessions.cookieName,
               sessions.legacyCookieName,
             );
-            const secure = isSecureRequest(request);
-            // Re-set the cookie for legacy names, and over HTTPS so cookies issued
-            // before `Secure` was set gain it without a re-pair.
+            // Re-set the cookie so it follows a renewed session's expiry, moves off a legacy
+            // name, and gains `Secure` over HTTPS if it was issued without it.
             if (
-              (credential?.source === "legacy-cookie" ||
-                (credential?.source === "cookie" && secure)) &&
+              (credential?.source === "cookie" || credential?.source === "legacy-cookie") &&
               result.authenticated &&
               result.sessionMethod === "browser-session-cookie" &&
               result.expiresAt

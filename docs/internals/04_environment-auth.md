@@ -30,6 +30,8 @@ model.
   DPoP binds tokens to a client proof key; an invalid proof must fail rather than fall back to
   bearer auth. Plain paired DPoP sessions renew in place so live sockets and Sharing & access rows
   stay stable; T3 Connect and CLI sessions never self-renew so revoking/unlinking cuts them off.
+  A paired browser's cookie session renews in place too, when the web app checks its session, but not
+  while its second factor is due: a copied cookie alone must not stay alive.
   During a T3 Connect outage the host can [issue the next one itself](./06_t3-connect.md).
   The desktop app holds the host's local bootstrap secret and replaces an expiring or revoked local
   session automatically.

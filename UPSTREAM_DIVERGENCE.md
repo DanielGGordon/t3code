@@ -24,6 +24,11 @@ already made, and so anyone reading the fork understands how it diverges.
   sync. We are not investing in the mobile app on this fork: mobile changes are not tested, fixed,
   or maintained here, and resolving a sync never waits on mobile. (Policy updated 2026-10-06 at the
   user's direction; previously "do not pull".)
+- **Paired browser sessions renew while used (2026-12-31).** Upstream ends a cookie session 30 days
+  after pairing, however much it is used. The fork's `getSessionState` moves the session row out
+  (`extendUsedSession`, shared with peer links) unless the second factor is due, `SessionStore.verify`
+  takes a cookie session's deadline from its row, and `/api/auth/session` always re-sets the cookie.
+  This removed the fork's `isSecureRequest` helper (`auth/browserOrigin.ts`).
 - **Telemetry is opt-in (2026-11-30; moved 2026-12-23).** Upstream sends product analytics (PostHog
   via `ingest.t3.codes`) and relay traces (Axiom) at its Minimal tier by default. Since upstream's
   tiered telemetry (#56412) every path asks `resolveTelemetryStatus` in

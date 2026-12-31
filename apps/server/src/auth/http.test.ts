@@ -175,6 +175,21 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
           expect(restrictedCookies).toHaveLength(1);
           expect(restrictedCookies[0]).toMatch(/^t3_session_/);
           expect(restrictedCookies[0]).not.toContain("t3_dev_session_");
+          // Renewal only reaches the browser through this cookie, on plain HTTP too.
+          const restrictedCookie = restrictedCookies[0]!.split(";", 1)[0]!;
+          const sessionResponse = await environmentA.handler(
+            new Request("http://127.0.0.1/api/auth/session", {
+              headers: { cookie: restrictedCookie },
+            }),
+            requestContext,
+          );
+          const { expiresAt } = (await sessionResponse.json()) as { expiresAt: string };
+          const [refreshedCookie, ...otherCookies] = sessionResponse.headers.getSetCookie();
+          expect(otherCookies).toEqual([]);
+          expect(refreshedCookie).toContain(`${restrictedCookie};`);
+          expect(refreshedCookie).toContain(
+            `Expires=${DateTime.toDate(DateTime.makeUnsafe(expiresAt)).toUTCString()}`,
+          );
           const unauthenticatedFactor = await environmentA.handler(
             postJson("/api/auth/two-factor", { action: "status" }),
             requestContext,
