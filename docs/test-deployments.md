@@ -221,6 +221,9 @@ gh pr create --repo DanielGGordon/t3code --base main --head t3code/<slug> --fill
   - Deployed to local test instance: <test-url>
   - `vp check`, `vp run typecheck`, `vp test` all green
 
+  ## README
+  <"What this fork adds" updated (screenshot?), or "no change needed" and why>
+
   ## Notes
   <risk / follow-ups>
   🤖 Generated with [Claude Code](https://claude.com/claude-code)

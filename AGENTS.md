@@ -203,9 +203,27 @@ path; the dotfiles hook `fork-pr-guard.sh` blocks it for Claude Code agents.
 
 ## Finishing a feature: PR, test deploy, merge
 
-When a feature or bugfix is complete in a `t3code/*` worktree, follow **[docs/test-deployments.md](docs/test-deployments.md)**: open a PR. For anything that changes runtime behaviour, first deploy the branch to a test slot from the pool to verify it (`node scripts/test-deploy.ts --pr <url> --note "<desc>" --comment`; each slot has its own URL, `https://t3-test-<port>.gordonlabs.dev`, override with `T3_TEST_DEPLOY_URL_TEMPLATE`), and comment the test URL on the PR. Then merge the PR yourself (`gh pr merge <pr> --repo DanielGGordon/t3code --squash --delete-branch`) unless there is a question only Dan can answer, and tear the slot down. Agents never redeploy prod (external `7443` / loopback `3773` / unit `t3code.service`): Dan runs `/redeploy` when he wants the merged change live, and `t3code.service` is never restarted without his explicit approval in the conversation. The scripts refuse all prod targets; never work around the guard.
+When a feature or bugfix is complete in a `t3code/*` worktree, follow **[docs/test-deployments.md](docs/test-deployments.md)**: open a PR. For anything that changes runtime behaviour, first deploy the branch to a test slot from the pool to verify it (`node scripts/test-deploy.ts --pr <url> --note "<desc>" --comment`; each slot has its own URL, `https://t3-test-<port>.gordonlabs.dev`, override with `T3_TEST_DEPLOY_URL_TEMPLATE`), and comment the test URL on the PR. Update the README's fork section in the same PR (next heading). Then merge the PR yourself (`gh pr merge <pr> --repo DanielGGordon/t3code --squash --delete-branch`) unless there is a question only Dan can answer, and tear the slot down. Agents never redeploy prod (external `7443` / loopback `3773` / unit `t3code.service`): Dan runs `/redeploy` when he wants the merged change live, and `t3code.service` is never restarted without his explicit approval in the conversation. The scripts refuse all prod targets; never work around the guard.
 
 **`/redeploy` always waits for every other thread to be idle (2 minutes quiet) before restarting prod — never restart `t3code.service` while any thread has a queued or running turn, and never assume the user wants an immediate restart.** The only exception is the user explicitly invoking `/force-redeploy` (`.agents/skills/force-redeploy/SKILL.md`), which restarts regardless and then nudges every thread it cut off; never choose it on your own. The skill's script enforces this with no opt-out; see `.agents/skills/redeploy/SKILL.md`.
+
+### Keep the README's fork section current (part of "done")
+
+[README.md → What this fork adds](README.md#what-this-fork-adds) is the public list of what this fork
+does. A PR that adds, changes or removes something a user can see or run updates that section **in the
+same PR**, without being asked. This overrides "most changes need no new docs" below. Why: by
+2026-12-31 a month of features was missing from it, and it still advertised ones that syncs had removed.
+
+- **New feature:** its own section plus a contents entry if it is a headline, else a bullet under "And
+  more". Say what it does for the user, where to turn it on, the default, and any env vars.
+- **Changed or removed, or upstream now ships it:** fix or delete the text and its image. Upstream
+  syncs check this too.
+- **Visually interesting:** add a screenshot in `docs/images/` and embed it with alt text. README
+  images are the exception to "never commit PR-only assets". Use an isolated instance with invented
+  data, never prod: this repo is **public**, so no real threads, to-dos, names, hosts or tokens.
+- **Personal integrations** (Alfred, the car): describe the feature and its env vars, never the real
+  addresses, schedules or how the host is protected.
+- **Nothing to add** (internal fix, refactor, tiny polish): say "README: no change needed" in the PR body.
 
 ## Reference Repos
 
@@ -319,7 +337,7 @@ Use the [internal docs index](docs/README.md#internals-in-reading-order) to find
 
 ## Documentation
 
-Correct outdated guidance in place. Most changes need no new docs.
+Correct outdated guidance in place. Most changes need no new docs, but a user-visible fork change updates the README (see Finishing a feature).
 
 - Keep `docs/internals/` for durable decisions, cross-component constraints and traps the code can't explain. Link to source. Skip field lists, control flow, file catalogs and PR summaries. Comment only on a constraint the code cannot show (1–4 lines).
 - `docs/user/` helps users accomplish tasks. Maintainer runbooks belong in `docs/operations/`. Track work in issues or project items. Keep plans, research and scratch files outside the worktree.
