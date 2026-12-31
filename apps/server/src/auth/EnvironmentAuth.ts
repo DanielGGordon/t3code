@@ -97,9 +97,9 @@ export interface IssuedBearerSession {
 // MCP client tokens are restricted to /mcp; HTTP API and WebSocket RPC would bypass their access cap.
 const MCP_CLIENT_SUBJECT = "mcp-client";
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
-// A peer link's session moves back out to its full lifetime when a call finds it this far
-// short, so a used link never expires and a busy one writes at most once per step.
-const PEER_LINK_RENEWAL_STEP = Duration.days(1);
+// Peer link and paired browser sessions move back out to their full lifetime when a use finds
+// them this far short, so a used one never expires and a busy one writes at most once per step.
+const SESSION_RENEWAL_STEP = Duration.days(1);
 
 // A device pairing with its DPoP key renews the session itself, so the token can be short and
 // the device stays signed in while used. One idle for the whole window pairs again.
@@ -534,6 +534,7 @@ export class EnvironmentAuth extends Context.Service<
   EnvironmentAuth,
   {
     readonly getDescriptor: () => Effect.Effect<ServerAuthDescriptor>;
+    /** Also renews a paired browser's session, so the caller must send `expiresAt` back to it. */
     readonly getSessionState: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<AuthSessionState, ServerAuthInternalError>;
@@ -1070,24 +1071,62 @@ export const make = Effect.gen(function* () {
     );
   };
 
+  /** The expiry of a verified session, moved out when this use finds it a step short. */
+  const extendUsedSession = Effect.fnUntraced(function* (
+    sessionId: AuthSessionId,
+    expiresAt: DateTime.DateTime,
+    window: Duration.Duration,
+  ) {
+    const now = yield* DateTime.now;
+    const renewed = DateTime.add(now, { milliseconds: Duration.toMillis(window) });
+    if (DateTime.distance(expiresAt, renewed).pipe(Duration.isLessThan(SESSION_RENEWAL_STEP))) {
+      return DateTime.toUtc(expiresAt);
+    }
+    const current = yield* sessions
+      .extend(sessionId, renewed, SESSION_RENEWAL_STEP)
+      .pipe(mapSessionVerificationErrors);
+    // A revoke can land between the verification and the update.
+    if (Option.isNone(current)) {
+      return yield* new ServerAuthInvalidCredentialError({
+        diagnostic: "The session ended before it could be renewed.",
+      });
+    }
+    return current.value;
+  });
+
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
     authenticateRequest(request).pipe(
-      Effect.flatMap((session) =>
-        sessions.twoFactor.status(session).pipe(
-          Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
-          Effect.map(
-            (twoFactor) =>
-              ({
-                twoFactor,
-                authenticated: true,
-                auth: descriptor,
-                ...authScopeResponse(session.scopes),
-                sessionMethod: session.method,
-                sessionId: session.sessionId,
-                ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
-              }) satisfies AuthSessionState,
-          ),
-        ),
+      Effect.flatMap(
+        Effect.fnUntraced(function* (session) {
+          const twoFactor = yield* sessions.twoFactor
+            .status(session)
+            .pipe(
+              Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
+            );
+          // The web app asks for this on load and while open, so a browser in use stays signed
+          // in. A cookie that has not passed the second factor must not keep itself alive.
+          const renews =
+            session.method === "browser-session-cookie" &&
+            session.subject === PAIRING_LINK_SUBJECT &&
+            !twoFactor.required;
+          const expiresAt =
+            session.expiresAt && renews
+              ? yield* extendUsedSession(
+                  session.sessionId,
+                  session.expiresAt,
+                  RENEWABLE_SESSION_WINDOW,
+                )
+              : session.expiresAt;
+          return {
+            twoFactor,
+            authenticated: true,
+            auth: descriptor,
+            ...authScopeResponse(session.scopes),
+            sessionMethod: session.method,
+            sessionId: session.sessionId,
+            ...(expiresAt ? { expiresAt: DateTime.toUtc(expiresAt) } : {}),
+          } satisfies AuthSessionState;
+        }),
       ),
       Effect.catchIf(isServerAuthCredentialError, () =>
         Effect.succeed({
@@ -1838,30 +1877,6 @@ export const make = Effect.gen(function* () {
       return yield* authenticateRequest(request).pipe(Effect.tap(requireSecondFactor));
     });
 
-  /** The expiry of a verified peer link session, moved out when this use finds it a step short. */
-  const renewPeerLinkSession = Effect.fnUntraced(function* (
-    sessionId: AuthSessionId,
-    expiresAt: DateTime.DateTime,
-  ) {
-    const now = yield* DateTime.now;
-    const renewed = DateTime.add(now, {
-      milliseconds: Duration.toMillis(MCP_CLIENT_SESSION_TTL),
-    });
-    if (DateTime.distance(expiresAt, renewed).pipe(Duration.isLessThan(PEER_LINK_RENEWAL_STEP))) {
-      return DateTime.toUtc(expiresAt);
-    }
-    const current = yield* sessions
-      .extend(sessionId, renewed, PEER_LINK_RENEWAL_STEP)
-      .pipe(mapSessionVerificationErrors);
-    // A revoke can land between the verification and the update.
-    if (Option.isNone(current)) {
-      return yield* new ServerAuthInvalidCredentialError({
-        diagnostic: "The peer link session ended before it could be renewed.",
-      });
-    }
-    return current.value;
-  });
-
   const authenticateMcpClient: EnvironmentAuth["Service"]["authenticateMcpClient"] = (request) => {
     const token = parseBearerToken(request);
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
@@ -1886,7 +1901,11 @@ export const make = Effect.gen(function* () {
           if (session.peerLink !== true || session.expiresAt === undefined) return client;
           return {
             ...client,
-            linkExpiresAt: yield* renewPeerLinkSession(session.sessionId, session.expiresAt),
+            linkExpiresAt: yield* extendUsedSession(
+              session.sessionId,
+              session.expiresAt,
+              MCP_CLIENT_SESSION_TTL,
+            ),
           } satisfies McpClientSession;
         }),
       ),
