@@ -3,6 +3,7 @@ import {
   BellIcon,
   ChartNoAxesColumnIcon,
   FileKeyIcon,
+  CarFrontIcon,
   GitBranchIcon,
   KeyboardIcon,
   NotebookTabsIcon,
@@ -203,6 +204,7 @@ export function FeaturesSettingsPanel() {
     touchLayout: s.touchLayout,
     touchLayoutOnPhones: s.touchLayoutOnPhones,
     alfredTodosEnabled: s.alfredTodosEnabled,
+    quickActionsEnabled: s.quickActionsEnabled,
     sidebarHostStatsVisible: s.sidebarHostStatsVisible,
     sidebarHostStatsStyle: s.sidebarHostStatsStyle,
   }));
@@ -395,6 +397,22 @@ export function FeaturesSettingsPanel() {
               checked={settings.alfredTodosEnabled}
               onCheckedChange={(checked) => updateSettings({ alfredTodosEnabled: checked })}
               aria-label={gt`To-dos`}
+            />
+          }
+        />
+        <SettingsRow
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <CarFrontIcon className="size-3.5" />
+              <T>Quick actions</T>
+            </span>
+          }
+          description={gt`Buttons under the to-do list for things outside T3 Code: warm up the car, and keep its outlets powered. Desktop layout only.`}
+          control={
+            <Switch
+              checked={settings.quickActionsEnabled}
+              onCheckedChange={(checked) => updateSettings({ quickActionsEnabled: checked })}
+              aria-label={gt`Quick actions`}
             />
           }
         />

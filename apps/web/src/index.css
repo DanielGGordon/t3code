@@ -289,6 +289,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --animate-check-draw: check-draw 200ms ease-out;
   /* The voice level's bars grow in once when its capsule appears. */
   --animate-voice-level-in: voice-level-in 240ms ease-out;
+  /* The car's button while a request is in flight. */
+  --animate-car-shiver: car-shiver 320ms steps(2) infinite;
+  --animate-car-steam: car-steam 1.2s ease-out infinite;
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -402,6 +405,28 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     }
     100% {
       opacity: 1;
+    }
+  }
+  @keyframes car-shiver {
+    0%,
+    100% {
+      transform: translateX(-0.5px);
+    }
+    50% {
+      transform: translateX(0.5px);
+    }
+  }
+  @keyframes car-steam {
+    0% {
+      opacity: 0;
+      transform: translateY(2.5px);
+    }
+    45% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-2px);
     }
   }
   @keyframes step-in {

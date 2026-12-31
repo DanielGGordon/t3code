@@ -700,6 +700,9 @@ export const ClientSettingsSchema = Schema.Struct({
   // Alfred's to-do list docked at the bottom of the desktop sidebar. Draws nothing on a server
   // with no Alfred configured.
   alfredTodosEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Buttons for things outside T3 (the car) under the to-do list. Draws nothing on a server with
+  // none configured.
+  quickActionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Compact CPU/memory readout for the T3 server host, rendered next to the
   // Settings button in the sidebar footer. Default off; toggled per device
   // from the Features settings page.

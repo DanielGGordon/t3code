@@ -28,6 +28,7 @@ const clientSettings: ClientSettings = {
   asksPageEnabled: false,
   sidebarWrappedVisible: false,
   alfredTodosEnabled: false,
+  quickActionsEnabled: false,
   browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
   browserDefaultProfileId: "work",
   confirmQuit: "double-click",

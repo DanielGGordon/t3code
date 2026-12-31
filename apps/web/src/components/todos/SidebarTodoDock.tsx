@@ -47,22 +47,14 @@ import {
   spanOf,
   type TodoDockState,
   type TodoDockView,
-  type TodoSpan,
 } from "./todoDock.logic";
+import { spanText } from "./todoSpanText";
 import { toggleTodoDock, updateTodoDockState, useTodoDockState } from "./todoDockStore";
 
 /** How long a completed or snoozed to-do keeps its row, offering undo. */
 const UNDO_MS = 6_000;
 // setTimeout overflows past 2^31 ms and fires at once.
 const MAX_TIMER_MS = 2 ** 31 - 1;
-
-type GT = ReturnType<typeof useGT>;
-
-function spanText(gt: GT, { unit, count }: TodoSpan): string {
-  if (unit === "minute") return gt`${{ count }}m`;
-  if (unit === "hour") return gt`${{ count }}h`;
-  return gt`${{ count }}d`;
-}
 
 /** Whether this browser draws the dock: desktop layout, switched on, and an Alfred to read. */
 function useTodoDockAvailable(): boolean {

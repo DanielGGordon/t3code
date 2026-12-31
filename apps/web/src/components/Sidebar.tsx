@@ -294,6 +294,7 @@ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopePicker } from "./sidebar/SidebarProjectScopePicker";
 import { SidebarWokenThreads } from "./sidebar/SidebarWokenThreads";
+import { QuickActionShelf } from "./quickActions/QuickActionShelf";
 import { SidebarTodoDock } from "./todos/SidebarTodoDock";
 import { TouchSnoozePicker, type TouchSnoozePickerTarget } from "./sidebar/TouchSnoozePicker";
 import {
@@ -4689,6 +4690,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         onClose={closeTouchSnoozePicker}
       />
       <SidebarTodoDock />
+      <QuickActionShelf />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );
