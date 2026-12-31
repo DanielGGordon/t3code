@@ -42,7 +42,7 @@ export function CarFace({ mood, className }: { mood: CarMood; className?: string
         <path className="stroke-white/50" d="m19.5 13 1.8-2" fill="none" strokeLinecap="round" />
         <CarEyes mood={mood} />
         {mood === "cozy" ? (
-          <g className="fill-rose-200/70">
+          <g className="fill-white/45">
             <ellipse cx="10.3" cy="25.6" rx="2.3" ry="1.3" />
             <ellipse cx="37.7" cy="25.6" rx="2.3" ry="1.3" />
           </g>
