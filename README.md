@@ -23,7 +23,7 @@
   </a>
 </p>
 
-> This is a fork of [pingdotgg/t3code](https://github.com/pingdotgg/t3code) with a batch of extra features on top: keeping Claude's prompt cache warm (or compacting it before it expires), a tile wall of live chats, a full-window project picker, a touch / car layout with server-side voice input, external notification cards, usage and spend meters, color themes, two-factor sessions, and more. See [What this fork adds](#what-this-fork-adds).
+> This is a fork of [pingdotgg/t3code](https://github.com/pingdotgg/t3code) with a batch of extra features on top: keeping Claude's prompt cache warm (or compacting it before it expires), a tile wall of live chats, a full-window project picker, a touch / car layout with server-side voice input, a page of what your agents are waiting on you for, external notification cards, a to-do list and car buttons in the sidebar, usage and spend meters, two-factor sessions, and more. See [What this fork adds](#what-this-fork-adds).
 
 T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
 
@@ -89,21 +89,22 @@ We wanted something performant, remote-ready, and truly open. If we ever go the 
 
 ## What this fork adds
 
-Everything below is additive on top of upstream T3 Code. Screenshots are from a live instance. The per-device switches for most of these live on one page, **Settings → Fork Features**.
+Everything below is specific to this fork. The per-device switches for most of it live on one page, **Settings → Fork Features**. Unless noted, these are features of the web and desktop apps, not the native mobile apps.
 
 - [🔥 Keep the Claude prompt cache warm](#-keep-the-claude-prompt-cache-warm), in three modes
-- [🎨 Selectable color themes](#-selectable-color-themes)
 - [📊 Usage, spend & token meters in the header](#-usage-spend--token-meters-in-the-header)
 - [🧱 Tile wall of live chats](#-tile-wall-of-live-chats)
 - [🧭 Project picker with big tiles](#-project-picker-with-big-tiles)
 - [🚗 Touch / car layout](#-touch--car-layout)
 - [🎙️ Server-side voice input](#️-server-side-voice-input)
+- [🙋 Needs you: what agents are waiting on](#-needs-you-what-agents-are-waiting-on)
+- [✅ To-dos and car buttons in the sidebar](#-to-dos-and-car-buttons-in-the-sidebar)
 - [🔔 Notifications from outside services](#-notifications-from-outside-services)
 - [🔁 Cross-chat AI restart alerts](#-cross-chat-ai-restart-alerts)
-- [🗂️ "Chats by activity" sidebar](#️-chats-by-activity-sidebar)
 - [⌨️ Shortcut extras](#️-shortcut-extras)
 - [🖥️ Server load in the sidebar](#️-server-load-in-the-sidebar)
 - [🔐 Session two-factor and new-device alerts](#-session-two-factor-and-new-device-alerts)
+- [🎨 Solarized by default](#-solarized-by-default)
 - [⚙️ Per-device feature toggles](#️-per-device-feature-toggles)
 - [And more](#and-more)
 
@@ -111,7 +112,7 @@ Everything below is additive on top of upstream T3 Code. Screenshots are from a 
 
 Claude keeps a conversation's prompt cache for an hour after its last request. Once it lapses, the next message re-reads the whole context uncached, which is slower and takes a large bite out of your plan limits. On a long conversation that one message can cost more than the hour of work before it.
 
-The prompt-cache button in a Claude chat cycles through **keep warm, then compact** (violet hourglass), **keep warm** (orange flame), **compact before expiry** (blue fold), and off. The violet mode is the default. It pings while the budget lasts, then compacts before the last cache expires. Each ping starts a fresh hour. The server does the work even when every client is closed.
+The prompt-cache button in a Claude chat cycles through **keep warm, then compact** (violet hourglass), **keep warm** (orange flame), **compact before expiry** (blue fold), and off. The violet mode is the default, and new threads start with it on (**Settings → Threads → Usage limits → Keep cache alive in new threads**). It pings while the budget lasts, then compacts before the last cache expires. Each ping starts a fresh hour. The server does the work even when every client is closed.
 
 <table>
   <tr>
@@ -126,40 +127,17 @@ The prompt-cache button in a Claude chat cycles through **keep warm, then compac
   </tr>
 </table>
 
-The default budget is **8 pings** in a row without a message from you. Adjust it under **Settings → Threads → Usage limits**. While the cache is live, the button shows the time left. Hover over it or press and hold on mobile for the next scheduled action.
+The default budget is **8 pings** in a row without a message from you. Adjust it under **Settings → Threads → Usage limits**. While the cache is live, the button shows the time left. Hover over it or press and hold on mobile for the next scheduled action. In the chat, a run of pings folds into one line.
 
 **Prompt cache reminders.** Separately, when an idle Claude conversation with at least 100k tokens of context is 10 minutes from losing its cache, T3 Code shows a banner linking to it. Turn the banners off or change the size threshold in **Settings → General**. Subagent threads started with `delegate_task` are kept warm while their parent is, and never raise these banners. Full details: [Claude provider docs](./docs/user/providers-claude.md#keep-cache-warm).
 
-### 🎨 Selectable color themes
-
-A **color scheme** axis that is independent of the light/dark toggle. Pick from **Solarized, Dracula, Gruvbox, Catppuccin, and Tokyo Night** — each ships a full light _and_ dark variant — or stay on Default. The scheme re-tints the whole app (sidebar, chat, header) and is applied before first paint, so there's no flash, and it syncs across browser tabs.
-
-Set it in **Settings → General**, right below the light/dark **Theme** control:
-
-![Theme and color scheme controls in Settings](./docs/images/appearance-settings.png)
-
-<table>
-  <tr>
-    <td width="50%"><img src="./docs/images/theme-solarized-light.png" alt="Solarized Light" /><br/><sub><b>Solarized · Light</b></sub></td>
-    <td width="50%"><img src="./docs/images/theme-solarized-dark.png" alt="Solarized Dark" /><br/><sub><b>Solarized · Dark</b></sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="./docs/images/theme-dracula.png" alt="Dracula" /><br/><sub><b>Dracula</b></sub></td>
-    <td width="50%"><img src="./docs/images/theme-gruvbox.png" alt="Gruvbox" /><br/><sub><b>Gruvbox</b></sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="./docs/images/theme-catppuccin.png" alt="Catppuccin" /><br/><sub><b>Catppuccin</b></sub></td>
-    <td width="50%"><img src="./docs/images/hero.png" alt="Tokyo Night" /><br/><sub><b>Tokyo Night</b></sub></td>
-  </tr>
-</table>
-
 ### 📊 Usage, spend & token meters in the header
 
-Keep an eye on how much you're burning without leaving the chat. Small chips in the top bar always show the thread's **token usage** and your **Claude plan usage**. A bar-chart menu lets you switch on larger, color-coded readouts per device: **Context window**, **Spend estimate**, **Claude Session %**, **Claude Weekly %** (plus a Fable-only weekly), **Codex subscription %**, **Gemini session and weekly %**, and a **stock ticker** for the symbols you type in (comma-separated; with several, the ticker cycles through them every 5 seconds). Hovering a usage tile shows a countdown to when that limit window resets.
+Keep an eye on how much you're burning without leaving the chat. A bar-chart menu in the top bar switches large, color-coded readouts on and off per device: **Context window** (on by default), **Spend (est.)**, **Claude session**, **Claude weekly** (plus a Fable-only weekly), **Codex usage**, **Gemini session**, **Gemini weekly**, and a **stock ticker** for the symbols you type in (comma-separated; with several, the ticker cycles through them every 5 seconds). Hovering a usage tile shows a countdown to when that limit window resets.
 
 ![Large color-coded usage stats in the chat header](./docs/images/usage-stats.png)
 
-The **Codex** meter reads your Codex CLI subscription's rate-limit usage passively from local rollout files — no extra API calls — so it even reflects out-of-band `codex exec` runs. The stock ticker shows the overnight (24/5) price outside market hours. The small chips hide themselves while the matching large readout is on. Toggle any stat from the header menu:
+The **Codex** meter reads your Codex CLI subscription's rate-limit usage passively from local rollout files — no extra API calls — so it even reflects out-of-band `codex exec` runs. The stock ticker shows the overnight (24/5) price outside market hours. On desktop, a small chip shows the thread's token usage or your Claude plan usage while the matching large readout is off. Toggle any stat from the header menu:
 
 <img src="./docs/images/usage-stats-ticker-menu.png" width="420" alt="Header usage stats menu with Codex, Gemini, stock ticker, context, spend and Claude toggles" />
 
@@ -167,17 +145,17 @@ The **Codex** meter reads your Codex CLI subscription's rate-limit usage passive
 
 Press **Ctrl+Alt+Shift+W** to open a full-screen wall with every unsettled thread as a live tile. Each tile has its own scrolling timeline and its own composer, so you can drive many conversations side by side on a big monitor. Tile headers are color-coded by state (waiting on you, running, done, failed) and show the project and token count. Each tile has its own **Snooze** and **Settle** buttons. Drag tiles to reorder them, and pick the grid size (2 × 2, 3 × 2, …) from the layout menu in the top-right corner. Order and layout are remembered per device.
 
-![Tile wall showing four live chats in a 2 × 2 grid](./docs/images/tile-wall.png)
+![Tile wall showing six live chats in a 3 × 2 grid](./docs/images/tile-wall.png)
 
 ### 🧭 Project picker with big tiles
 
-The project button at the top of the sidebar opens a large sheet instead of a small dropdown: your most used projects (the most chats in the last 14 days, pinned ones first) sit in a row of big tiles, and every other project is listed A to Z below, so the whole list fits on one screen. Type to filter, move around with the arrow keys, and Shift+click or Shift+Enter to scope the sidebar to several projects. Desktop windows get six tiles and the Tesla parked screen gets bigger touch targets, while driving it fills the browser with four tiles and a **Select several** toggle; phones keep the compact dropdown.
+The project button at the top of the sidebar opens a large sheet instead of a small dropdown: your most used projects (the most chats in the last 14 days, pinned ones first) sit in a row of big tiles, and every other project is listed A to Z below, so the whole list fits on one screen. Open and close it with **Ctrl+Alt+P**. Type to filter, move around with the arrow keys, and Shift+click or Shift+Enter to scope the sidebar to several projects. Desktop windows get six tiles and the Tesla parked screen gets bigger touch targets, while driving it fills the browser with four tiles and a **Select several** toggle; phones keep the compact dropdown.
 
 ![Project picker with six project tiles above an A-to-Z grid of the other projects](./docs/images/project-picker.png)
 
 ### 🚗 Touch / car layout
 
-A layout for touch screens you mostly talk to: a car display (built and tested on a Tesla Model Y's in-car browser), a tablet, or a phone. You get bigger buttons, a large **Speak** button on the left (the driver's side), and the rarely-changed composer controls folded into one **⋯** menu. Swipe and press-and-hold gestures replace small hover buttons: two-finger swipes start new chats in your project slots, a three-finger tap opens the project list, and a four-finger tap shows all projects full screen. The ⋯ menu lists every gesture. An automatic compact "drive" density kicks in at car-browser widths, so the primary controls fit the 773 × 601 driving viewport without scrolling.
+A layout for touch screens you mostly talk to: a car display (built and tested on a Tesla Model Y's in-car browser), a tablet, or a phone. You get bigger buttons, a large **Speak** button on the left (the driver's side), and the rarely-changed composer controls folded into one **⋯** menu. Swipe and press-and-hold gestures replace small hover buttons: two-finger swipes start new chats in your project slots, a three-finger tap opens the project list, and at the driving size a four-finger tap shows all projects full screen. The ⋯ menu lists every gesture. An automatic compact "drive" density kicks in at car-browser widths, so the primary controls fit the 773 × 601 driving viewport without scrolling.
 
 Turn it on in **Settings → Fork Features → Touch / car layout**. Phones get it automatically, and you can switch that off. **Keyboard on demand** stops a tap on the message box from opening the on-screen keyboard; a keyboard button next to the mic does that instead.
 
@@ -185,30 +163,52 @@ Turn it on in **Settings → Fork Features → Touch / car layout**. Phones get 
 
 ### 🎙️ Server-side voice input
 
-The composer's mic button records a clip and has **your T3 server** transcribe it, using a self-hosted Whisper server (free, and the audio stays on your machine), OpenAI, or both with one as fallback. It transcribes while you talk, cutting the recording at pauses, so when you stop only the last few seconds are left to process. Stop with **✓** to put the text in the composer for editing, **↑** to send it straight away, or **✕** to discard it. You can give the server a vocabulary prompt for names and jargon it keeps mishearing. Setup: [voice input docs](./docs/user/voice-input.md#quick-voice-button-server-whisper-or-openai).
+Upstream has its own dictation; this fork adds a one-tap **Voice input** button to the composer (**Speak** in the touch layout). It records a clip and has **your T3 server** transcribe it, using a self-hosted Whisper server (free, and the audio stays on your machine), OpenAI, or both with one as fallback. It transcribes while you talk, cutting the recording at pauses, so when you stop only the last few seconds are left to process. Stop with **✓** to put the text in the composer for editing, **↑** to send it straight away, or **✕** to discard it. You can give the server a vocabulary prompt for names and jargon it keeps mishearing. Setup: [voice input docs](./docs/user/voice-input.md#quick-voice-button-server-whisper-or-openai).
+
+### 🙋 Needs you: what agents are waiting on
+
+With many chats running, the question an agent ended on is easy to miss. A **Needs you** icon at the bottom of the sidebar counts the threads that stopped on a question for you, and opens a page that lists them with the ask, the status, and quick replies (**Yes, do it**, **Merge it**, **Continue**). Look back 3 or 14 days. Threads that need nothing are folded away at the bottom.
+
+It reads the block at the end of an agent's reply, so tell your agents (in `CLAUDE.md` or `AGENTS.md`) to end with one:
+
+```markdown
+**TL;DR**
+
+- **Status:** done, PR open
+- **Needs from you:** merge it?
+```
+
+![Needs you page listing four threads with the question each agent asked and quick replies](./docs/images/needs-you.png)
+
+### ✅ To-dos and car buttons in the sidebar
+
+Two optional cards at the bottom of the desktop sidebar connect T3 Code to services you run yourself. They were built for the author's own assistant and car, so each stays hidden until the server is told where to find a compatible API.
+
+<img src="./docs/images/todos-quick-actions.png" width="255" align="right" alt="To-do card with New, Urgent, Due and Quick tabs above the Warm up car and Accessory power buttons" />
+
+- **To-dos** shows five open to-dos under **New**, **Urgent**, **Due** and **Quick** (five minutes or less). Add, complete or snooze one without leaving the chat, and undo a slip. **Alt+Shift+L** hides the card, and it comes back by itself within two hours. Set `T3_ALFRED_TODOS_URL` and `T3_ALFRED_TODOS_TOKEN` on the server, and optionally `T3_ALFRED_TODOS_BOARD_URL` for the link to the full board. The API it expects is in [`AlfredTodos.ts`](./apps/server/src/fork/AlfredTodos.ts).
+- **Quick actions** has a **Warm up car** button (**Alt+Shift+H**) and an **Accessory power** switch for a Tesla, sent through a small bridge service. The switch shows what was last set from here, because the car doesn't report it. Set `T3_CAR_API_URL` and `T3_CAR_API_TOKEN_FILE`; the API it expects is in [`QuickActions.ts`](./apps/server/src/fork/QuickActions.ts).
+
+The T3 server makes every call, so the browser never sees either service's token. Both also work from the command palette, and each has a switch in **Settings → Fork Features → Sidebar**.
+
+<br clear="right" />
 
 ### 🔔 Notifications from outside services
 
-Outside services can push **notification cards** into T3 Code over an authenticated HTTP API: a held Slack message waiting for approval, a failed nightly build, anything a person should see. Every connected client shows the open cards live under a bell in the chat header, with a toast when one arrives. A card can carry up to four buttons; clicking one sends a signed callback to the service, which decides what happens. Dismissing a card, or the service resolving it, clears it everywhere. **Dismiss all** clears them in one go. T3 Code also raises its own cards for security events (see [two-factor](#-session-two-factor-and-new-device-alerts)). Contract and setup: [notifications API](./docs/user/notifications-api.md).
+Outside services can push **notification cards** into T3 Code over an authenticated HTTP API: a held Slack message waiting for approval, a failed nightly build, anything a person should see. Every connected web and desktop client shows the open cards live under a bell in the chat header, with a toast when one arrives. A card can carry up to four buttons; clicking one sends a signed callback to the service, which decides what happens. Dismissing a card, or the service resolving it, clears it everywhere. **Dismiss all** clears them in one go. T3 Code also raises its own cards for security events (see [two-factor](#-session-two-factor-and-new-device-alerts)). Contract and setup: [notifications API](./docs/user/notifications-api.md).
 
 <img src="./docs/images/notifications.png" width="600" alt="Notification bell popover with a CI failure card and a held Slack message card with Approve and Disapprove buttons" />
 
 ### 🔁 Cross-chat AI restart alerts
 
-When an agent asks you to restart the service it's working on, T3 Code surfaces it so your _other_ chats on the same project don't stomp on the restart. The requesting chat gets a banner with a **Mark resolved** action, its sidebar row shows a **Restart Requested** pill, and sibling chats get a "hold" banner. It auto-clears when you reply in the requesting chat.
+When an agent asks you to restart the service it's working on, T3 Code surfaces it so your _other_ chats on the same project don't stomp on the restart. The requesting chat gets a banner with a **Mark resolved** action, and sibling chats get a "hold" banner. It auto-clears when you reply in the requesting chat. You can also raise or clear the flag yourself with the restart button in the chat header.
 
-![AI restart request banner and sidebar pill](./docs/images/restart-request.png)
-
-### 🗂️ "Chats by activity" sidebar
-
-Flip the sidebar from the grouped project tree into a single flat list of every chat, ordered by last activity, with each row tagged by its project. The choice persists per device.
-
-![Flat chats-by-activity sidebar view](./docs/images/chats-by-activity.png)
+![Restart banner in the chat that asked for it, with a Mark resolved button](./docs/images/restart-request.png)
 
 ### ⌨️ Shortcut extras
 
 - **Two-key chords** such as `ctrl+e s`: press Ctrl+E, let go, then press S. Record them in **Settings → Keybindings** like any other shortcut. The first key must include Ctrl, Alt or Cmd, so a chord never swallows ordinary typing. See [keybindings](./docs/user/keybindings.md#two-key-chords).
-- **Show my shortcuts**: a popup listing the shortcuts you actually have bound. Open it from the command palette (Ctrl+K) or bind it to a key.
+- **Show my shortcuts**: a short cheat sheet of the Ctrl+Shift (or Cmd+Shift) shortcuts you added or changed yourself. Open it from the command palette (Ctrl+K) or bind it to a key.
 - **Project-slot shortcuts**: bind keys that start a new thread in one of three projects you pick under **Settings → Keybindings → Project shortcuts**.
 - **Snooze for an hour**: one key snoozes the current thread for an hour, or wakes it if it's already snoozed.
 
@@ -222,30 +222,42 @@ A compact **CPU and memory** readout for the machine running the T3 server, next
 
 ### 🔐 Session two-factor and new-device alerts
 
-Once you enable two-factor authentication, every browser session must enter a code from your authenticator app (or a recovery code) **every 48 hours**. A leaked or forgotten session cookie stops working on its own. Sessions issued locally on the server host are exempt. Separately, the server raises a security alert whenever a **new device pairs** or an existing session **connects from a new IP**. The alert shows up as a notification card in T3 Code with a reminder of where to revoke the session, and can also go to a Slack-style webhook (`T3CODE_SECURITY_ALERT_WEBHOOK_URL`) or a shell command (`T3CODE_SECURITY_ALERT_COMMAND`).
+Once you enable two-factor authentication (**Settings → Sharing & access**), every browser session must enter a code from your authenticator app (or a recovery code) **every 48 hours**. A leaked or forgotten session cookie stops working on its own. Sessions issued locally on the server host are exempt. Separately, the server raises a security alert whenever a **new device pairs** or an existing session **connects from a new IP**. The alert shows up as a notification card in T3 Code with a reminder of where to revoke the session, and can also go to a Slack-style webhook (`T3CODE_SECURITY_ALERT_WEBHOOK_URL`) or a shell command (`T3CODE_SECURITY_ALERT_COMMAND`).
 
 <img src="./docs/images/two-factor.png" width="480" alt="Verify your session screen asking for an authenticator or recovery code" />
 
+### 🎨 Solarized by default
+
+The default look is **Solarized**, light and dark, across chat, code and diffs. In **Settings → Appearance**, set **Interface → Color scheme** to **Solarized** to match the sidebar too, as shown here, or pick any of upstream's themes instead.
+
+<table>
+  <tr>
+    <td width="50%"><img src="./docs/images/theme-solarized-light.png" alt="A chat in Solarized light" /></td>
+    <td width="50%"><img src="./docs/images/theme-solarized-dark.png" alt="A chat in Solarized dark" /></td>
+  </tr>
+</table>
+
 ### ⚙️ Per-device feature toggles
 
-A **Settings → Fork Features** page gathers the fork's per-device switches: auto/show/hide for the chat header's Git actions, Open in editor, Project scripts and Notifications bell; hiding the composer's access-mode selector; the touch / car layout and keyboard on demand; dotfiles and the open-in-editor button in the file explorer; and the server-load readout. "Auto" shows a control on desktop-width screens and hides it on phones and in the touch / car layout. Stored per device.
+A **Settings → Fork Features** page gathers the fork's per-device switches: auto/show/hide for the chat header's Git actions, Open in editor, Project scripts and Notifications bell; hiding the composer's access-mode selector; upstream's Auto access mode, hidden by default; the touch / car layout and keyboard on demand; dotfiles and the open-in-editor button in the file explorer; each icon at the bottom of the sidebar (Pull requests, Issues, Usage, Needs you, Wrapped); and the to-dos, quick actions and server-load readout. "Auto" shows a control on desktop-width screens and hides it on phones and in the touch / car layout. Stored per device.
 
 ![Fork Features settings page](./docs/images/features-settings.png)
 
 ### And more
 
-- **Titles that follow the conversation** — thread titles are shorter, and a thread is re-titled on its second message so the title reflects what the chat turned into, not just its opening line.
-- **Hide or archive projects from the pickers** — hidden and archived projects stay out of the project selector until you search for them, and the new-thread button starts a thread in the current project in one step.
-- **Project skills in the composer's slash menu**, alongside the built-in commands.
-- **File explorer upgrades** — show dotfiles, change the explorer's root folder, and an invert toggle that flips the file viewer to the opposite light/dark theme. The explorer is collapsed by default.
+- **No telemetry unless you opt in** — this fork sends no usage events or connection diagnostics unless the server is started with `T3CODE_TELEMETRY_ENABLED=true`. See [telemetry](./docs/user/telemetry.md#levels).
+- **New chats use the subscription that resets soonest** — with several Claude or Codex subscriptions signed in, a new chat starts on the one whose weekly limit resets first, so less of it goes to waste. A model you pick yourself is left alone. Hover over a provider in the model picker to see its weekly usage.
+- **Snooze every woken thread at once** — when snoozed threads come back, one click at the top of the sidebar puts them all away until 9:00 the next day. This one is in the mobile apps too.
+- **New runs wait when the disk is nearly full** — below 15 GB free they queue, and they start by themselves at 20 GB. **Start anyway** overrides it, and `T3CODE_DISK_HOLD_BELOW_GB=0` turns it off. See [composer docs](./docs/user/composer.md).
+- **Runs on small servers** — with 8 GB of memory or less, the server switches to a smaller memory profile by itself. See [small servers](./docs/user/small-servers.md).
+- **Titles that follow the conversation** — thread titles are shorter, and a thread is re-titled on its second and fourth messages so the title reflects what the chat turned into. A title you set yourself stays.
+- **Archive projects** — archived projects stay out of the pickers until you search for them, and the new-thread button starts a thread in the current project in one step.
+- **File explorer upgrades** — show dotfiles, change the explorer's root folder, and an invert toggle that flips the file viewer to the opposite light/dark theme.
 - **Slack-thread badge** — threads that came from a Slack thread show the Slack mark at the start of their title in the sidebar, instead of a literal `Slack:` prefix.
-- **Latest Claude models** — Claude Opus 5.5, Sonnet 5.5 and Fable are in the built-in model list, and new sessions default to Claude Sonnet 5.5.
 - **`t3 freeze` / `t3 thaw`** — pause every other conversation and scheduled task on the server so one long task is the only thing using your Claude subscription while you measure it, then put everything back exactly as it was.
-- **Automatic Claude Code transcript sync** — `t3 import sync` (run every 15 minutes by a systemd timer on the host) mirrors every Claude Code transcript into T3 as a backdated, resumable thread. It skips sessions T3 spawned itself and copies it already has, and respects threads you've deleted.
-- **Resumable Claude Code conversation import** — `t3 import claude <session>` turns an existing Claude Code transcript into a resumable T3 thread, forking to a new transcript so your original session is untouched.
+- **Claude Code transcript import** — `t3 import claude <session>` turns a Claude Code transcript into a T3 thread that resumes the same session, and `t3 import sync` does it for every transcript in `~/.claude/projects`. Run the sync on a timer to keep the two in step. It skips sessions T3 or a headless script started, and respects threads you've deleted.
 - **Missing-transcript diagnostics** — when a Claude thread can no longer be resumed because its `~/.claude/projects/…/<session>.jsonl` is gone (host reprovisioned, thread imported from another machine), the thread shows exactly which file is missing instead of a generic stream failure. `t3 session audit` lists every affected thread with the path to restore; `t3 session reset <threadId> --yes` is the explicit opt-in to start that thread over with a fresh Claude session.
-- **Android app** — a full native Android build (Ghostty terminal, Shiki-highlighted code blocks, themed native chrome, self-signed-TLS trust, sideload APK publish script).
-- **File explorer collapsed by default**, and a fix so the **left edge of message lines is selectable**.
+- **Android sideloading** — trust for a self-hosted server's self-signed certificate, a script that publishes the APK, and in-app updates from your own server. Not actively maintained.
 
 ## Documentation
 

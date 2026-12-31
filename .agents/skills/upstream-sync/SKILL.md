@@ -140,6 +140,9 @@ shape of the earlier entries:
 - the resolutions worth knowing;
 - tests dropped or skipped, and the baseline failures.
 
+In the same commit, correct `README.md` → _What this fork adds_: delete or reword anything this merge
+removed, renamed or made redundant because upstream now ships it, along with its image in `docs/images/`.
+
 Push and open the PR on the fork, **never on pingdotgg**:
 
 ```bash
@@ -177,7 +180,7 @@ harness that did the work.
      --title "Evidence: upstream sync $D" --notes "Screenshots for <pr-url>" shots/*.png
    # ![Alt](https://github.com/DanielGGordon/t3code/releases/download/evidence-upstream-sync-$D/<file>.png)
    ```
-   Never commit screenshots to the repo.
+   Never commit these screenshots to the repo (only README feature images live in `docs/images/`).
 5. Tear the slot down: `node scripts/test-teardown.ts` (see `docs/test-deployments.md`).
 
 ## 6. Merge (merge commit, never squash)
