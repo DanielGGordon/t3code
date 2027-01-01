@@ -71,10 +71,10 @@ describe("034_035 fork migration offset", () => {
 
       const executed = yield* runMigrations();
       // Every upstream migration from upstream-35 (TitleRegeneration) on runs,
-      // none is skipped, and the ids are contiguous 36..195.
+      // none is skipped, and the ids are contiguous 36..196.
       assert.deepStrictEqual(
         executed.map(([id]) => id),
-        Array.from({ length: 195 - 35 }, (_, index) => 36 + index),
+        Array.from({ length: 196 - 35 }, (_, index) => 36 + index),
       );
       assert.deepStrictEqual(executed[0], [36, "ProjectionThreadTitleRegeneration"]);
       assert.deepStrictEqual(
@@ -117,7 +117,7 @@ describe("034_035 fork migration offset", () => {
         executed.find(([id]) => id === 92),
         [92, "TurnItemTypeStatusIndex"],
       );
-      assert.deepStrictEqual(executed.at(-1), [195, "SubagentThreadIndex"]);
+      assert.deepStrictEqual(executed.at(-1), [196, "RunInstanceExecutionOrder"]);
       assert.deepStrictEqual(yield* runMigrations(), []);
 
       // The recorded ledger equals this build's manifest (no divergence warning).

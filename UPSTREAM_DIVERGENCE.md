@@ -41,6 +41,84 @@ already made, and so anyone reading the fork understands how it diverges.
 
 ---
 
+## 2027-01-01 — True merge of upstream through `7af51ccf4` (2027-01-01)
+
+484 upstream commits since `faf6f8866`, from the scheduled 08:00 UTC run. 34 files conflicted
+(one mobile, taken as upstream's; no modify/delete). Four parallel Opus subagents resolved the
+server and web files (Claude provider, server core, web chat, web shell); the coordinator took
+migrations and docs. The commits split into 420 `fix`, 47 `perf` and 6 `feat`. Web-facing
+highlights:
+
+- **Command palette** copies a highlighted thread (`#69007`); the version in Settings opens its
+  GitHub release (`#63733`).
+- **Queued skills:** a queued skill can stop the current turn and send (`#69653`).
+- **Phone alerts** for finished turns wait while you're at a computer (`#70434`; relay-side,
+  untested here).
+- **Claude usage by token:** usage limits are now keyed per credential (OAuth token hash) as well as
+  per login.
+- **Docs:** upstream cut most user guides down to short pages (README index, remote access,
+  telemetry, keybindings, thread sidebar, voice input, Claude provider, FAQ).
+- Hundreds of small web fixes (Escape/Enter/focus handling in menus and previews, pop-out
+  windows, diff and preview details) and perf work on the client runtime.
+
+### Migration numbering (offset +4 continues)
+
+Upstream's 192 `RunInstanceExecutionOrder` (an index rebuild on projection runs) runs at fork id
+**196**; `BUILD_MIGRATION_HEAD` is 196. No new long, prefetch or deadline-breaking ids. The
+ledger tests follow (`034_035` contiguous 36..196, the reconcile fixtures and the stock-adoption
+range through 196). Rehearsed on a full copy of prod's 15.6 GB `statev2.sqlite`: ledger
+195 → 196, a second run did nothing, `quick_check` ok.
+
+### Resolutions worth knowing
+
+- **Claude usage accounts:** upstream's token-keyed credentials (`tokenHash`,
+  `workspaceTokenKey`, `stampCredential`) come in whole; the fork's "usage follows the signed-in
+  account" rule is layered on top for saved logins only. `readAccount` returns nothing when a
+  token is in use from any source, and `ClaudeProvider` shows token-login usage without an email
+  (tokens are told apart by upstream's credential key). Upstream's `readOrganizationId` /
+  `resolveCapabilities` are dropped (the fork's `readAccount` supplies the workspace). Known gap:
+  `managedProvider.applyUsageLimits` still requires `update.account.email` under
+  `requireUsageAccount`, so live rate-limit events for _token_ logins are ignored (their limits
+  refresh on health/usage checks only). Saved logins, which prod uses, are unaffected.
+- **Orchestrator disk hold:** upstream's new `queueBehindRun === limitedRun` was true when both
+  were `undefined`, which the fork's disk-space hold reaches; it is now guarded with
+  `limitedRun !== undefined`.
+- **Usage-limit recovery query:** the fork's keep-alive exclusion now sits inside
+  `CASE WHEN json_valid(r.payload_json)`, so upstream's corrupt-row test no longer aborts the sweep.
+- **Auth:** the fork's shared `extendUsedSession` replaces upstream's `renewPeerLinkSession`;
+  upstream's `authenticateMcpClient(request, { keepLinkExpiry })` is kept.
+- **Right panel:** `openFile(ref, path, line, tabMode, cwd, dialogRequestId)`: the fork's `cwd`
+  stays fifth, upstream's request id is sixth (`FilePreviewDialog` passes `undefined` for cwd).
+- **Sidebar:** upstream's deferred snooze menu (`prepare`) is combined with the fork's exported
+  snooze button (TileWall uses it) and touch swipe row.
+- **Composer:** the editor handle has upstream's `focusWhereLeft` plus the fork's keyboard-on-demand
+  methods; the fork still hides upstream's mic and keeps `mod+shift+d` off. The archive shortcut
+  in the draft hero got the same hold-to-repeat guard upstream gave the pin shortcut.
+- **QueuedRunsControl:** upstream dropped `resume` / `thrownErrorMessage`; the fork's "Start
+  anyway" (disk hold) needs them, so they are back.
+- **MCP `t3_queue`:** upstream's shorter description plus the fork's `resume` action.
+- **Docs:** upstream's shortened pages taken; fork-only content re-added (two-factor and
+  new-device alerts in remote access, the opt-in telemetry section and precedence, fork commands
+  in keybindings, quick voice button, cache keep-alive, small servers, test deployments,
+  notifications API).
+- **Agent context budget:** re-measured 6936 / 8727 / 65791 (the fork's tools add 725 bytes).
+- **Translations:** no conflicts; `i18n:check` passes after `i18n:generate`.
+
+### Known baseline failures
+
+- **Server (19):** unchanged (ProjectionStore 9, Orchestrator control-reads 1, ServerBrowser 6,
+  ServerBrowserPage 1, Antigravity 2; Node 24 lacks `StatementSync.stat` /
+  `Uint8Array.fromBase64`).
+- **Web browser:** `ThreadDetailsPanel.browser.test.tsx` has 3 failures that also fail on
+  `origin/main` before this merge (branch combobox, Changes row and linked-issue link not found),
+  plus upstream's new "opens uncommitted changes from a pinned checkout under a plain folder",
+  which fails the same way. Suspected cause: the fork's condensed-chrome visibility gating in the
+  test setup.
+- **Typecheck:** clean in all six packages. Contracts, client-runtime, shared, provider-core and
+  web unit tests all pass.
+
+---
+
 ## 2026-12-30 — True merge of upstream through `faf6f8866` (2026-12-30)
 
 394 upstream commits since `09a265b66`, run on Dan's request a day after the last sync (the

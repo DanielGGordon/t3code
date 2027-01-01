@@ -546,11 +546,11 @@ function DraftHeroProjectPicker({
             if (!group.archived && isProjectPinShortcut(event, keybindings)) {
               event.preventDefault();
               event.stopPropagation();
-              toggleProjectGroupPin(group);
+              if (!event.repeat) toggleProjectGroupPin(group);
             } else if (isProjectArchiveShortcut(event, keybindings)) {
               event.preventDefault();
               event.stopPropagation();
-              setProjectGroupArchived(group, !group.archived);
+              if (!event.repeat) setProjectGroupArchived(group, !group.archived);
             }
           }}
         />
