@@ -217,7 +217,7 @@ A **Settings → Fork Features** page gathers the fork's per-device switches: au
 
 ### And more
 
-- **No telemetry unless you opt in** — this fork sends no usage events or connection diagnostics unless the server is started with `T3CODE_TELEMETRY_ENABLED=true`. See [telemetry](./docs/user/telemetry.md#levels).
+- **No telemetry unless you opt in** — this fork sends no usage events or connection diagnostics unless the server is started with `T3CODE_TELEMETRY_ENABLED=true`. See [telemetry](./docs/user/telemetry.md#this-build-is-opt-in).
 - **New chats use the subscription that resets soonest** — with several Claude or Codex subscriptions signed in, a new chat starts on the one whose weekly limit resets first, so less of it goes to waste. A model you pick yourself is left alone. Hover over a provider in the model picker to see its weekly usage.
 - **Snooze every woken thread at once** — when snoozed threads come back, one click at the top of the sidebar puts them all away until 9:00 the next day. This one is in the mobile apps too.
 - **New runs wait when the disk is nearly full** — below 15 GB free they queue, and they start by themselves at 20 GB. **Start anyway** overrides it, and `T3CODE_DISK_HOLD_BELOW_GB=0` turns it off. See [composer docs](./docs/user/composer.md).
