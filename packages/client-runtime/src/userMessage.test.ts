@@ -3,7 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { GuestMessageId } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 
-import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
+import {
+  resolveUserMessageDelivery,
+  resolveUserMessageFileCards,
+  resolveUserMessageGrouping,
+  resolveUserMessagePresentation,
+  withLiteralBareMarkers,
+} from "./userMessage.ts";
 
 describe("resolveUserMessageFileCards", () => {
   const file = {
@@ -99,5 +105,45 @@ describe("resolveUserMessagePresentation", () => {
     );
     // Only the server sends them; a user message with a look-alike id is the user's.
     expect(resolveUserMessagePresentation({ ...ping, createdBy: "user" }).attribution).toBeNull();
+  });
+});
+
+describe("resolveUserMessageDelivery", () => {
+  const steer = (status: "pending" | "completed") => ({
+    role: "user",
+    text: "steer",
+    inputIntent: "steer" as const,
+    projectedItem: { item: { status } },
+  });
+
+  it.each([
+    { previous: "completed", label: { isSteer: true, state: "unread" } },
+    { previous: "pending", label: null },
+  ] as const)("labels an unread steer below a $previous one: $label", ({ previous, label }) => {
+    const current = steer("pending");
+    expect(
+      resolveUserMessageDelivery({
+        intent: current.inputIntent,
+        status: current.projectedItem.item.status,
+        continuesSteer: resolveUserMessageGrouping(current, steer(previous), undefined)
+          .continuesSteer,
+      }),
+    ).toEqual(label);
+  });
+});
+
+describe("withLiteralBareMarkers", () => {
+  it.each([
+    ["1.", "1\\."],
+    ["-", "\\-"],
+    ["##", "\\##"],
+    [">", "\\>"],
+    ["1.\r\n\n2)", "1\\.\r\n\n2\\)"],
+  ])("keeps the typed marker of %j visible", (text, literal) => {
+    expect(withLiteralBareMarkers(text)).toBe(literal);
+  });
+
+  it.each(["1. a\n2.", "# Title", "---"])("leaves %j as Markdown", (text) => {
+    expect(withLiteralBareMarkers(text)).toBe(text);
   });
 });

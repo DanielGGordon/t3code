@@ -166,6 +166,18 @@ function readUnifiedWindows(info: object): Partial<Record<string, UnifiedWindow>
   return typeof raw === "object" && raw !== null ? raw : {};
 }
 
+function eventWindow(
+  id: keyof typeof WINDOWS & string,
+  usedPercent: number,
+  resetsAt: string | undefined,
+): ServerProviderUsageWindow {
+  const window = makeWindow(id, usedPercent, resetsAt);
+  if (resetsAt) return window;
+  // Omit duration without a reset so borrowed weekly timestamps do not gain session pace.
+  const { windowDurationMins: _, ...withoutDuration } = window;
+  return withoutDuration;
+}
+
 /** Stream utilization is 0-1. Drop unnamed overage buckets until probed to avoid unreconcilable rows. */
 export function claudeRateLimitEventToUpdate(
   info: SDKRateLimitInfo,
@@ -178,7 +190,7 @@ export function claudeRateLimitEventToUpdate(
     if (typeof window?.utilization !== "number") continue;
     windows.set(
       id,
-      makeWindow(
+      eventWindow(
         id,
         fractionToPercent(window.utilization),
         isoFromEpochSeconds(typeof window.resetsAt === "number" ? window.resetsAt : undefined),
@@ -190,7 +202,7 @@ export function claudeRateLimitEventToUpdate(
     const usedPercent = fractionToPercent(info.utilization);
     const resetsAt = isoFromEpochSeconds(info.resetsAt);
     if (type in WINDOWS) {
-      windows.set(type, makeWindow(type, usedPercent, resetsAt));
+      windows.set(type, eventWindow(type, usedPercent, resetsAt));
     } else if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
       const scoped = scopedWindow(names.overageIncluded, usedPercent, resetsAt);
       windows.set(scoped.id, scoped);
@@ -219,6 +231,19 @@ export function claudeUsageResponseToLimits(input: {
     const window = response.rate_limits[id as "five_hour" | "seven_day"];
     if (!window || typeof window.utilization !== "number") continue;
     windows.push(makeWindow(id, window.utilization, isoFromString(window.resets_at)));
+  }
+  // An unstarted session has no clock; while the weekly limit is spent, it opens at the weekly reset.
+  const session = windows.find((window) => window.id === "five_hour");
+  const weekly = windows.find((window) => window.id === "seven_day");
+  if (
+    session &&
+    session.usedPercent === 0 &&
+    !session.resetsAt &&
+    weekly?.resetsAt &&
+    weekly.usedPercent >= 100
+  ) {
+    const { windowDurationMins: _, ...unstartedSession } = session;
+    windows[windows.indexOf(session)] = { ...unstartedSession, resetsAt: weekly.resetsAt };
   }
   // The CLI's overage allowlist currently has one model; events refer to its first entry.
   let overageIncluded: string | undefined;

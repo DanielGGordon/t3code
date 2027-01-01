@@ -244,6 +244,7 @@ describe("reconcileMigrationLedger", () => {
         [193, "SharedSessionSubagentIndexes"],
         [194, "LaunchNotices"],
         [195, "SubagentThreadIndex"],
+        [196, "RunInstanceExecutionOrder"],
       ]);
       assert.deepStrictEqual(yield* readLedger, migrationManifest);
 
@@ -339,7 +340,7 @@ describe("reconcileMigrationLedger", () => {
           90,
           91,
           92,
-          ...range(93, 196),
+          ...range(93, 197),
         ],
       );
       assert.deepStrictEqual(yield* readLedger, migrationManifest);
